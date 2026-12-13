@@ -1,8 +1,10 @@
 "use strict";
 import {coverageOf,localMinutes,deadlineState,flowOf,failureHistory,historyRow} from "./dashboard-extra.js?v=1.2";
+import {VAULT_KEY,sealToken,openToken} from "./vault.js?v=1.3";
 const REPO="phalasz80/daily-press-review", TZ="Europe/Budapest", DAY=/^\d{4}-\d{2}-\d{2}$/, SHA=/^[a-f0-9]{64}$/, SID=/^[a-z0-9][a-z0-9_-]{7,79}$/, DID=/^[A-Za-z0-9_-]{10,150}$/;
 const $=id=>document.getElementById(id);
 let token="",generation=0,busy=false,timer=null,controller=null,specialLoaded=false,historyBusy=false,historyRows=null,specialAt=0;
+let authBusy=false;
 function el(tag,text,cls){const n=document.createElement(tag);if(text!==undefined)n.textContent=String(text);if(cls)n.className=cls;return n;}
 function link(text,url,cls){const n=el("a",text,cls);n.href=url;n.target="_blank";n.rel="noopener noreferrer";return n;}
 function dayOf(date=new Date()){const p=Object.fromEntries(new Intl.DateTimeFormat("en-CA",{timeZone:TZ,year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(date).map(x=>[x.type,x.value]));return p.year+"-"+p.month+"-"+p.day;}
@@ -136,7 +138,7 @@ async function refresh(full=false){
  catch(e){if(s.g===generation){error("Frissítési hiba: "+e.message+" A megmaradt adatok korábbi lekérdezésből származhatnak.");$("stamp").textContent="Az utolsó frissítés nem teljesült.";}}
  finally{if(s.g===generation){busy=false;$("refresh").disabled=false;$("specialRefresh").disabled=false;}}
 }
-function logout(){generation++;if(controller)controller.abort();controller=null;token="";busy=false;specialLoaded=false;clearInterval(timer);$("token").value="";$("dashboard").hidden=true;$("login").hidden=false;$("disconnect").hidden=true;historyBusy=false;historyRows=null;specialAt=0;for(const k of ["daily","runs","special","archive","failures","history"])$(k).replaceChildren();$("historyRefresh").disabled=false;$("stamp").textContent="";error("");}
+function logout(){generation++;if(controller)controller.abort();controller=null;token="";busy=false;specialLoaded=false;clearInterval(timer);$("token").value="";$("unlockPassword").value="";$("vaultPassword").value="";$("vaultConfirm").value="";$("dashboard").hidden=true;$("login").hidden=false;$("disconnect").hidden=true;historyBusy=false;historyRows=null;specialAt=0;for(const k of ["daily","runs","special","archive","failures","history"])$(k).replaceChildren();$("historyRefresh").disabled=false;$("stamp").textContent="";error("");showVaultMode();}
 
 function renderFlow(b,d){
  const grid=el("ol",undefined,"pipeline");for(const x of flowOf(d)){const item=el("li",undefined,"step "+x.tone);item.append(el("strong",x.label),el("span",x.state),el("small",when(x.detail),"muted"));grid.append(item);}
@@ -202,7 +204,72 @@ async function loadHistory(){
  finally{if(s.g===generation){historyBusy=false;$("historyRefresh").disabled=false;}}
 }
 
-$("auth").addEventListener("submit",async e=>{e.preventDefault();const key=$("token").value.trim();if(!key)return;logout();token=key;controller=new AbortController();const s=session();try{const repo=await s.api("");if(repo.full_name?.toLowerCase()!==REPO||repo.private!==true)throw Error("A privát repository nem igazolható.");await s.api("/contents/reports?ref=research-data");await s.api("/actions/runs?per_page=1");if(s.g!==generation)return;$("login").hidden=true;$("dashboard").hidden=false;$("disconnect").hidden=false;$("day").value=dayOf();await refresh(true);if(s.g===generation)loadHistory();if(s.g===generation)timer=setInterval(()=>{if($("auto").checked&&!document.hidden)refresh();},90000);}catch(e){if(s.g===generation){logout();error(e.message);}}});
+
+function readVault(){try{return {value:localStorage.getItem(VAULT_KEY),unavailable:false};}catch(e){return {value:null,unavailable:true};}}
+function showVaultMode(other=false){
+ const v=readVault(),has=v.value!==null;
+ $("unlock").hidden=!has||other;$("auth").hidden=has&&!other;
+ $("switchAuth").hidden=!has;$("switchAuth").textContent=other?"Mentett kulcs feloldása":"Másik token használata";
+ $("forgetVault").hidden=!has;
+ const msg=v.unavailable?"A böngésző helyi tárolása nem elérhető. A token csak erre a munkamenetre használható.":has?"Mentett, titkosított kulcs található ezen a böngészőn. A GitHub-token lejárata ettől nem változik.":"";
+ $("vaultNotice").textContent=msg;$("vaultNotice").hidden=!msg;
+ if(v.unavailable)$("remember").checked=false;
+ $("remember").disabled=v.unavailable;syncRemember();
+}
+function syncRemember(){
+ const on=$("remember").checked&&!$("remember").disabled;
+ $("vaultFields").hidden=!on;
+ for(const id of ["vaultPassword","vaultConfirm"]){$(id).required=on;$(id).disabled=!on;if(!on)$(id).value="";}
+}
+function setAuthBusy(on){
+ authBusy=on;for(const id of ["authSubmit","unlockSubmit","switchAuth","forgetVault"])$(id).disabled=on;
+}
+async function connect(key,password=null){
+ logout();token=key;controller=new AbortController();const s=session();let saveWarning="";
+ try{
+   const repo=await s.api("");if(repo.full_name?.toLowerCase()!==REPO||repo.private!==true)throw Error("A privát repository nem igazolható.");
+   await s.api("/contents/reports?ref=research-data");await s.api("/actions/runs?per_page=1");
+   if(s.g!==generation)return;
+   if(password!==null){
+     try{
+       const sealed=await sealToken(key,password);
+       if(s.g!==generation)return;
+       localStorage.setItem(VAULT_KEY,sealed);
+       if(localStorage.getItem(VAULT_KEY)!==sealed)throw Error("A mentés visszaolvasása sikertelen.");
+     }catch(e){saveWarning="A kapcsolat sikerült, de a tartós mentés nem: "+e.message;}
+     finally{password=null;}
+   }
+   if(s.g!==generation)return;
+   $("login").hidden=true;$("dashboard").hidden=false;$("disconnect").hidden=false;$("day").value=dayOf();
+   await refresh(true);if(s.g===generation)loadHistory();
+   if(s.g===generation){
+     if(saveWarning)error(saveWarning);
+     timer=setInterval(()=>{if($("auto").checked&&!document.hidden)refresh();},90000);
+   }
+ }catch(e){if(s.g===generation){logout();error(e.message+" Ha a mentett GitHub-token lejárt, válaszd a Másik token használata lehetőséget.");}}
+}
+$("remember").onchange=syncRemember;
+$("switchAuth").onclick=()=>{if(!authBusy){$("unlockPassword").value="";$("token").value="";$("vaultPassword").value="";$("vaultConfirm").value="";showVaultMode($("auth").hidden);error("");}};
+$("forgetVault").onclick=()=>{
+ if(authBusy||!window.confirm("Törlöd az ezen a böngészőn mentett titkosított tokent? A GitHubon létrehozott token ettől nem lesz visszavonva."))return;
+ try{localStorage.removeItem(VAULT_KEY);logout();}catch(e){error("A helyi mentést nem sikerült törölni.");}
+};
+$("auth").addEventListener("submit",async e=>{
+ e.preventDefault();if(authBusy)return;
+ const key=$("token").value.trim();if(!key)return;
+ let password=$("remember").checked&&!$("remember").disabled?$("vaultPassword").value:null;
+ if(password!==null&&(password.length<12||password!==$("vaultConfirm").value)){error("A legalább 12 karakteres feloldó jelszónak és megerősítésének egyeznie kell.");return;}
+ setAuthBusy(true);try{await connect(key,password);}finally{password=null;setAuthBusy(false);}
+});
+$("unlock").addEventListener("submit",async e=>{
+ e.preventDefault();if(authBusy)return;const saved=readVault().value,g=generation;
+ let password=$("unlockPassword").value;$("unlockPassword").value="";if(!saved||!password)return;
+ setAuthBusy(true);
+ try{const key=await openToken(saved,password);password="";if(g===generation)await connect(key);}
+ catch(e){if(g===generation)error(e.message);}
+ finally{password="";setAuthBusy(false);}
+});
+showVaultMode();
 $("disconnect").onclick=logout;$("refresh").onclick=()=>refresh(true);$("today").onclick=()=>{$("day").value=dayOf();refresh();};$("day").onchange=()=>refresh();$("specialRefresh").onclick=()=>refresh(true);$("archiveRefresh").onclick=async()=>{if(!token||busy)return;const s=session();$("archiveRefresh").disabled=true;try{await archive(s);}catch(e){if(s.g===generation)error(e.message);}finally{$("archiveRefresh").disabled=false;}};
 $("historyRefresh").onclick=()=>loadHistory();
 $("theme").onclick=()=>{const r=document.documentElement;const dark=r.dataset.theme==="dark"||(!r.dataset.theme&&matchMedia("(prefers-color-scheme: dark)").matches);r.dataset.theme=dark?"light":"dark";};
