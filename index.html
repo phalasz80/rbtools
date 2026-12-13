@@ -198,9 +198,16 @@ html,body{margin:0;min-height:100%;background:#f3f4f6;font-family:Inter,'Segoe U
       </div>
       <span id="rbtools-bloggerConnectionBadge" class="badge">Nincs kapcsolat</span>
     </div>
+    <div class="toolbar" aria-label="Piszkozatvédelem">
+      <label><input id="rbtools-draftLocalAuto" type="checkbox"> Helyi helyreállítási mentés (30 mp)</label>
+      <label><input id="rbtools-draftCloudAuto" type="checkbox"> Meglévő Blogger-piszkozat automatikus mentése (5 perc)</label>
+      <button id="rbtools-draftRestore" type="button">Helyi mentés visszaállítása</button>
+      <button id="rbtools-draftForget" type="button">Helyi mentések törlése</button>
+      <span id="rbtools-draftRecoveryStatus" role="status" class="small"></span>
+    </div>
     <div class="admin-privacy-notice" role="note" aria-label="Google-adatok és adatvédelem">
       <strong>Google-adatok és adatvédelem:</strong>
-      az RBTools a Google Blogger-hozzáférést kizárólag az általad elérhető blogok és bejegyzések megnyitására, létrehozására, szerkesztésére, címkézésére és a felületen kezdeményezett Blogger-műveletekre használja. Az OAuth hozzáférési token csak az aktuális böngészőmunkamenet memóriájában marad.
+      az RBTools a Google Blogger-hozzáférést kizárólag az általad elérhető blogok és bejegyzések megnyitására, létrehozására, szerkesztésére, címkézésére és a felületen kezdeményezett Blogger-műveletekre használja. Az OAuth hozzáférési token csak az aktuális böngészőmunkamenet memóriájában marad. A külön bekapcsolható helyi helyreállítás a cikk szerkesztési adatait IndexedDB-ben tárolja; közös gépen ne kapcsold be.
       <a href="/privacy.html" target="_blank" rel="noopener">Adatkezelési tájékoztató ↗</a>
     </div>
 
@@ -366,7 +373,9 @@ További szöveg..."></textarea>
         <button id="rbtools-adminAddParagraph" type="button" title="Új önálló kenyérszövegblokk: &lt;div style=&quot;text-align: justify;&quot;&gt;…&lt;/div&gt;">＋ Új bekezdésblokk</button>
         <label for="rbtools-adminHeadingLevel" class="admin-heading-control">Alcím</label>
         <select id="rbtools-adminHeadingLevel" aria-label="Alcím szintje"><option value="h2">H2</option><option value="h3" selected>H3</option><option value="h4">H4</option><option value="h5">H5</option></select>
-        <button id="rbtools-adminAddH3" type="button">＋ Alcím</button>
+        <button id="rbtools-adminAddH3" type="button" title="Aktuális szövegblokk alcímmé alakítása; kijelölt blokk nélkül új alcím">Alcím alkalmazása</button>
+        <button id="rbtools-adminHeadingParagraph" type="button">¶ Kenyérszöveg</button>
+        <button id="rbtools-adminInsertHeading" type="button">＋ Új alcím</button>
         <button id="rbtools-adminAddBox">＋ Keretes</button>
           <button id="rbtools-adminLiveAddToolbar" type="button" hidden title="Időbélyeges frissítés hozzáadása a percről percre sablonhoz">＋ Élő frissítés</button>
         <select id="rbtools-adminNewBoxVariant" aria-label="Új keretes megjelenése" title="Válaszd ki, melyik keretes stílust készítsük el">
@@ -3542,6 +3551,8 @@ const BLOGGER_DEFAULT_CLIENT_ID="952008380024-a1bn243ro84imb878fmosam6efbt4hfr.a
 let bloggerAccessToken="";
 let bloggerTokenExpiresAt=0;
 let bloggerTokenClient=null;
+let bloggerRenewal=null,bloggerConnectionGeneration=0;
+const BLOGGER_REQUEST_TIMEOUT=120000;
 let bloggerBlogs=[];
 let bloggerDrafts=[];
 let bloggerCurrentPost=null;
@@ -3607,11 +3618,11 @@ function bloggerStatus(msg){const el=rbGet("bloggerStatus");if(el)el.textContent
 function bloggerConnected(){return !!bloggerAccessToken&&Date.now()<bloggerTokenExpiresAt-15000;}
 function bloggerSetUi(){
   const connected=bloggerConnected();
-  rbGet("bloggerConnectionBadge").textContent=connected?"Kapcsolódva":"Nincs kapcsolat";
+  rbGet("bloggerConnectionBadge").textContent=connected?"Kapcsolódva • "+Math.max(0,Math.ceil((bloggerTokenExpiresAt-Date.now())/60000))+" perc":bloggerTokenClient?"A hozzáférés lejárt – mentéskor újra kérhető":"Nincs kapcsolat";
   const topBadge=rbGet("bloggerTopBadge");
   if(topBadge)topBadge.textContent=connected?"● Kapcsolódva":"● Nincs kapcsolat";
   topBadge?.closest(".rb-blogger-global")?.classList.toggle("connected",connected);
-  rbGet("bloggerDisconnect").disabled=!connected;
+  rbGet("bloggerDisconnect").disabled=!connected&&!bloggerTokenClient;
   rbGet("bloggerRefreshBlogs").disabled=!connected;
   rbGet("bloggerBlogSelect").disabled=!connected;
   rbGet("bloggerDraftSearch").disabled=!connected;
@@ -3619,7 +3630,7 @@ function bloggerSetUi(){
   rbGet("bloggerDraftSelect").disabled=!connected||!bloggerDrafts.length;
   rbGet("bloggerOpenDraft").disabled=!connected||!rbGet("bloggerDraftSelect").value;
   const staticMode=rbGet("adminContentType")?.value==="static";
-  rbGet("bloggerSaveDraft").disabled=staticMode||!connected||!rbGet("bloggerBlogSelect").value||String(bloggerCurrentPost?.status||"").toLowerCase()==="live";
+  rbGet("bloggerSaveDraft").disabled=staticMode||bloggerSavePending||(!connected&&!bloggerTokenClient)||!rbGet("bloggerBlogSelect").value||String(bloggerCurrentPost?.status||"").toLowerCase()==="live";
   rbGet("bloggerSchedulePost").disabled=staticMode||!connected||!rbGet("bloggerBlogSelect").value||String(bloggerCurrentPost?.status||"").toLowerCase()==="live";
   rbGet("bloggerRevertPost").disabled=staticMode||!connected||!bloggerCurrentPost||!["scheduled","live"].includes(String(bloggerCurrentPost.status||"").toLowerCase())||!!window.RBTOOLS_PUBLISHED?.hasLive?.();
   rbGet("bloggerConnectionBadge").closest(".admin-blogger-panel")?.classList.toggle("connected",connected);
@@ -3639,6 +3650,7 @@ function bloggerForgetClientId(){
   rbGet("bloggerClientId").value=BLOGGER_DEFAULT_CLIENT_ID;bloggerStatus("A helyi felülírás törölve; az RBTools alapértelmezett Client ID-ja aktív.");
 }
 function bloggerDisconnect(){
+  bloggerConnectionGeneration++;bloggerRenewal?.cancel?.();
   bloggerAccessToken="";bloggerTokenExpiresAt=0;bloggerTokenClient=null;bloggerBlogs=[];bloggerDrafts=[];bloggerCurrentPost=null;
   rbGet("bloggerBlogSelect").innerHTML='<option value="">Kapcsolódás után választható</option>';
   rbGet("bloggerDraftSelect").innerHTML='<option value="">Nincs betöltve</option>';
@@ -3647,44 +3659,81 @@ function bloggerDisconnect(){
   bloggerStatus("Kapcsolat bontva. Az access token elfelejtve.");bloggerSetUi();window.RBTOOLS_PUBLISHED?.reset?.();
 }
 async function bloggerApi(path,{method="GET",body=null}={}){
-  if(!bloggerConnected()){
-    bloggerAccessToken="";bloggerSetUi();throw new Error("A Google-hozzáférés lejárt. Kapcsolódj újra a Bloggerhez.");
-  }
-  const headers={Authorization:"Bearer "+bloggerAccessToken};
+  if(!bloggerConnected())throw new Error("A Google-hozzáférés lejárt. A szerkesztett cikk megmaradt; kérj új hozzáférést.");
+  const generation=bloggerConnectionGeneration,token=bloggerAccessToken;
+  const headers={Authorization:"Bearer "+token};
   if(body!==null)headers["Content-Type"]="application/json";
-  const r=await fetch(BLOGGER_API+path,{method,headers,body:body===null?undefined:JSON.stringify(body)});
-  let data=null;const txt=await r.text();if(txt){try{data=JSON.parse(txt);}catch{data={raw:txt};}}
-  if(r.status===401){bloggerAccessToken="";bloggerTokenExpiresAt=0;bloggerSetUi();}
-  if(!r.ok){const msg=data?.error?.message||data?.error_description||("Blogger API HTTP "+r.status);const err=new Error(msg);err.status=r.status;err.path=path;console.error("Blogger API error",r.status,path,data);throw err;}
-  return data||{};
+  // Only retry reads. A timed-out POST/PATCH might already have reached Blogger.
+  for(let attempt=0;attempt<(method==="GET"?2:1);attempt++){
+    if(generation!==bloggerConnectionGeneration||token!==bloggerAccessToken)throw Error("A Blogger-kapcsolat megváltozott.");
+    const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),BLOGGER_REQUEST_TIMEOUT);
+    try{
+      const r=await fetch(BLOGGER_API+path,{method,headers,body:body===null?undefined:JSON.stringify(body),signal:controller.signal});
+      let data=null;const txt=await r.text();if(txt){try{data=JSON.parse(txt);}catch{data={raw:txt};}}
+      if(generation!==bloggerConnectionGeneration)throw Error("A Blogger-kapcsolat megváltozott.");
+      if(r.status===401&&bloggerAccessToken===token){bloggerAccessToken="";bloggerTokenExpiresAt=0;bloggerSetUi();}
+      if(!r.ok){const err=new Error(data?.error?.message||data?.error_description||("Blogger API HTTP "+r.status));err.status=r.status;err.path=path;
+        if(method==="GET"&&attempt===0&&[500,502,504].includes(r.status)&&!r.headers.get("Retry-After")){await new Promise(r=>setTimeout(r,1000));continue;}
+        throw err;}
+      return data||{};
+    }catch(error){
+      if(method==="GET"&&attempt===0&&(error.name==="AbortError"||error instanceof TypeError)){await new Promise(r=>setTimeout(r,1000));continue;}
+      if(error.name==="AbortError")throw Error(method==="GET"?"Blogger-időtúllépés (120 mp).":"A mentés visszaigazolása időtúllépés miatt hiányzik. Ellenőrizd a Bloggerben, mielőtt újra mentenél.");
+      throw error;
+    }finally{clearTimeout(timer);}
+  }
+}
+function bloggerRequestToken(){
+  if(bloggerRenewal)return bloggerRenewal.promise;
+  const clientId=bloggerClientId();
+  if(!clientId||!window.google?.accounts?.oauth2)return Promise.reject(Error("A Google OAuth még nem használható; ellenőrizd a Client ID-t és a kapcsolatot."));
+  const generation=bloggerConnectionGeneration;
+  let resolve,reject;const promise=new Promise((yes,no)=>{resolve=yes;reject=no;});
+  let timer;
+  const finish=(error,response)=>{
+    if(bloggerRenewal?.promise!==promise)return;
+    clearTimeout(timer);bloggerRenewal=null;
+    if(error){reject(error);return;}
+    if(generation!==bloggerConnectionGeneration||!response?.access_token){reject(Error("A Google-hozzáférés nem újult meg."));return;}
+    bloggerAccessToken=response.access_token;bloggerTokenExpiresAt=Date.now()+(Number(response.expires_in)||3600)*1000;
+    bloggerSetUi();resolve();
+  };
+  bloggerRenewal={promise,cancel:()=>finish(Error("A hozzáférés megújítása megszakadt."))};
+  timer=setTimeout(()=>finish(Error("A Google engedélykérése nem zárult le. Próbáld újra.")),180000);
+  try{
+    bloggerTokenClient=google.accounts.oauth2.initTokenClient({client_id:clientId,scope:BLOGGER_SCOPE,
+      callback:response=>finish(response.error?Error("OAuth hiba: "+response.error):null,response),
+      error_callback:e=>finish(Error("Google OAuth ablak: "+(e?.type||"ismeretlen hiba")))});
+    bloggerTokenClient.requestAccessToken({prompt:""});
+  }catch(e){finish(e);}
+  return promise;
 }
 async function bloggerConnect(){
-  const clientId=bloggerClientId();
-  if(!clientId){bloggerStatus("Előbb add meg a Google OAuth Web Client ID-t az Egyszeri beállítás részben.");rbGet("bloggerSetupDetails").open=true;return;}
-  if(!window.google?.accounts?.oauth2){bloggerStatus("A Google Identity Services még nem töltődött be. Próbáld újra néhány másodperc múlva.");return;}
+  const selected=rbGet("bloggerBlogSelect").value;
   bloggerStatus("Google engedélykérés megnyitása…");
-  bloggerTokenClient=google.accounts.oauth2.initTokenClient({
-    client_id:clientId,
-    scope:BLOGGER_SCOPE,
-    callback:async response=>{
-      if(response.error){bloggerStatus("OAuth hiba: "+response.error);return;}
-      bloggerAccessToken=response.access_token||"";
-      bloggerTokenExpiresAt=Date.now()+(Number(response.expires_in)||3600)*1000;
-      bloggerSetUi();bloggerStatus("Kapcsolódva. Blogok lekérése…");
-      try{await bloggerLoadBlogs();}catch(e){bloggerStatus("Blogger API hiba: "+e.message);}
-    },
-    error_callback:e=>{const t=e?.type||"ismeretlen hiba";const ff=/Firefox/i.test(navigator.userAgent);bloggerStatus("Google OAuth ablak hiba: "+t+(ff?" — Firefox esetén ellenőrizd a követésvédelmet; az RBTools nem kényszeríti újra a hozzájárulási képernyőt.":""));}
-  });
-  bloggerTokenClient.requestAccessToken();
+  try{await bloggerRequestToken();await bloggerLoadBlogs(selected);}
+  catch(e){bloggerStatus("Blogger-kapcsolati hiba: "+e.message);}
 }
-async function bloggerLoadBlogs(){
+async function bloggerEnsureSaveAccess(blogId){
+  if(bloggerConnected())return;
+  // Called directly from a user click; background autosave never opens OAuth.
+  await bloggerRequestToken();
+  const data=await bloggerApi("/users/self/blogs");
+  if(!(data.items||[]).some(b=>String(b.id)===String(blogId))){
+    bloggerAccessToken="";bloggerTokenExpiresAt=0;bloggerSetUi();
+    throw Error("Az új Google-hozzáféréssel a kiválasztott blog nem érhető el. A cikk helyben megmaradt.");
+  }
+}
+async function bloggerLoadBlogs(previousBlogId=rbGet("bloggerBlogSelect").value){
   const data=await bloggerApi("/users/self/blogs");
   bloggerBlogs=Array.isArray(data.items)?data.items:[];
   const sel=rbGet("bloggerBlogSelect");sel.textContent="";
   if(!bloggerBlogs.length){const o=document.createElement("option");o.value="";o.textContent="Nem található szerkeszthető blog";sel.appendChild(o);bloggerSetUi();bloggerStatus("A Google-fiókhoz nem találtam Blogger-blogot.");return;}
   bloggerBlogs.forEach(b=>{const o=document.createElement("option");o.value=b.id;o.textContent=(b.name||"Blog")+" — "+(b.url||b.id);sel.appendChild(o);});
   const preferred=bloggerBlogs.find(b=>/regionalbahn\.hu/i.test(b.url||"")||/regionalbahn/i.test(b.name||""));
-  if(preferred)sel.value=preferred.id;
+  if(previousBlogId&&bloggerBlogs.some(b=>String(b.id)===String(previousBlogId)))sel.value=previousBlogId;
+  else if(previousBlogId&&bloggerCurrentPost){sel.value="";bloggerSetUi();throw Error("Az előző blog az új fiókkal nem érhető el. A megnyitott cikket nem rendeltük át másik bloghoz.");}
+  else if(preferred)sel.value=preferred.id;
   bloggerSetUi();bloggerStatus(bloggerBlogs.length+" blog betöltve.");
   await bloggerLoadDrafts();
 }
@@ -3751,7 +3800,8 @@ async function bloggerOpenDraft(){
 function bloggerSetSafeSchedule(){
   const el=rbGet("bloggerSchedule");if(el)el.value=BLOGGER_SAFE_SCHEDULE;
 }
-async function bloggerSaveDraft({resetSchedule=true}={}){
+async function bloggerSaveDraft({resetSchedule=true,background=false}={}){
+  if(bloggerSavePending)throw Error("Már folyamatban van egy mentés.");
   const blogId=rbGet("bloggerBlogSelect").value;if(!blogId)throw new Error("Nincs kiválasztott blog.");
   adminGenerateHtml(false);
   const title=rbGet("adminTitle").value.trim(),content=rbGet("adminOutput").value;
@@ -3767,8 +3817,11 @@ async function bloggerSaveDraft({resetSchedule=true}={}){
   if(!content.trim())throw new Error("A cikk tartalma üres.");
   const body={kind:"blogger#post",title,content,labels:bloggerParseLabels()};
   const sent=bloggerLocalSnapshot();
-  bloggerSaveError="";bloggerSavePending=true;bloggerUpdateSaveBanner();
+  bloggerSaveError="";bloggerSavePending=true;bloggerSetUi();
   try{
+    if(background&&!bloggerConnected())throw Error("A hozzáférés lejárt; kézi mentéssel megújítható.");
+    if(!background)await bloggerEnsureSaveAccess(blogId);
+    if(rbGet("bloggerBlogSelect").value!==blogId||String(bloggerCurrentPost?.id||"")!==sent.postId)throw Error("A cikk vagy blog megváltozott a mentés előtt.");
     let post;
     if(bloggerCurrentPost?.id){
       const status=String(bloggerCurrentPost.status||"draft").toLowerCase();
@@ -3776,12 +3829,13 @@ async function bloggerSaveDraft({resetSchedule=true}={}){
       post=await bloggerApi("/blogs/"+encodeURIComponent(blogId)+"/posts/"+encodeURIComponent(bloggerCurrentPost.id),{method:"PATCH",body});
     }else post=await bloggerApi("/blogs/"+encodeURIComponent(blogId)+"/posts?isDraft=true",{method:"POST",body});
     if(!post?.id)throw new Error("A Blogger-válasz nem igazolta vissza a bejegyzésazonosítót.");
+    if(rbGet("bloggerBlogSelect").value!==blogId||String(bloggerCurrentPost?.id||"")!==sent.postId)throw Error("A Blogger mentett, de időközben másik cikkre váltottál; ellenőrizd a piszkozatot.");
     bloggerCurrentPost=post;
     bloggerDraftProtectedChecklistUl=adminNewsTodoListFromHtml(content);
     adminNewsChecklistTouched=false;
     bloggerKnownSnapshot={...sent,blogId,postId:String(post.id),origin:"saved",when:new Date().toISOString()};
     bloggerPostMeta();
-    try{await bloggerLoadDrafts();}catch(error){bloggerStatus("Mentve, de a piszkozatlista frissítése sikertelen: "+error.message);}
+    if(!background)try{await bloggerLoadDrafts();}catch(error){bloggerStatus("Mentve, de a piszkozatlista frissítése sikertelen: "+error.message);}
     rbGet("bloggerDraftSelect").value=post.id||"";
     if(resetSchedule)bloggerSetSafeSchedule();
     bloggerSetUi();
@@ -3792,7 +3846,7 @@ async function bloggerSaveDraft({resetSchedule=true}={}){
     bloggerSaveError=error.message||String(error);
     throw error;
   }finally{
-    bloggerSavePending=false;bloggerUpdateSaveBanner();
+    bloggerSavePending=false;bloggerSetUi();
   }
 }
 async function bloggerSaveDraftClick(){
@@ -6486,19 +6540,38 @@ rbGet("adminClear").addEventListener("click",()=>{
   adminClear();
 });
 rbGet("adminAddParagraph").addEventListener("click",adminInsertParagraphAfterActive);
- rbGet("adminAddH3").addEventListener("click",()=>{const level=rbGet("adminHeadingLevel").value;adminBlocks.push({id:adminUid("b"),type:/^h[2-5]$/.test(level)?level:"h3",html:"Új alcím",align:"center"});adminRenderCanvas();adminGenerateHtml();});
+function adminApplyBlockType(type,insert=false){
+  if(!/^(p|h[2-5])$/.test(type))return false;
+  const el=adminActiveEditable;
+  const index=el?.isConnected?adminBlocks.findIndex(b=>b.id===el.dataset.adminBlockId):-1;
+  let block=adminBlocks[index];
+  if(!insert&&index>=0&&/^(p|h[2-5])$/.test(block.type)&&el.dataset.adminAlignTarget==="block"){
+    block.html=el.innerHTML;block.type=type;block.align=adminDefaultAlign(type);
+    if(type==="p")block.breakAfter=block.breakAfter!==false;
+  }else if(insert||index<0&&!el?.isConnected){
+    if(type==="p")return false;
+    block={id:adminUid("b"),type,html:"",align:adminDefaultAlign(type),placeholder:"Új alcím"};
+    adminBlocks.splice(index>=0?index+1:adminBlocks.length,0,block);
+  }else{rbGet("adminStatus").textContent="Az alcímformázás csak a törzsszöveg önálló blokkjain használható.";return false;}
+  adminRenderCanvas();adminGenerateHtml(false);adminFocusBlockEnd(block.id);
+  rbGet("adminStatus").textContent=type==="p"?"Kenyérszöveg beállítva.":type.toUpperCase()+" alcím beállítva.";return true;
+}
+for(const id of ["adminAddH3","adminHeadingParagraph","adminInsertHeading"])rbGet(id).addEventListener("mousedown",e=>{adminRememberRange();e.preventDefault();});
+rbGet("adminAddH3").addEventListener("click",()=>adminApplyBlockType(rbGet("adminHeadingLevel").value));
+rbGet("adminHeadingParagraph").addEventListener("click",()=>adminApplyBlockType("p"));
+rbGet("adminInsertHeading").addEventListener("click",()=>adminApplyBlockType(rbGet("adminHeadingLevel").value,true));
 rbGet("adminAddBox").addEventListener("click",()=>{adminBlocks.push({id:adminUid("b"),type:"box",title:"Keretes cím",html:"Keretes szöveg.",imageId:null,titleAlign:"center",bodyAlign:"justify",variant:rbGet("adminNewBoxVariant").value});adminRenderCanvas();adminGenerateHtml();});
 rbGet("adminAddIframe").addEventListener("click",()=>{rbGet("adminIframeInput").focus();rbGet("adminStatus").textContent="Illeszd be az iframe kódját, majd kattints az „iframe beszúrása” gombra.";});
 rbGet("adminInsertIframe").addEventListener("click",adminInsertIframeFromInput);
 rbGet("adminClearIframeInput").addEventListener("click",()=>{rbGet("adminIframeInput").value="";rbGet("adminIframeInput").focus();});
 rbGet("adminAddRule").addEventListener("click",()=>{adminBlocks.push({id:adminUid("b"),type:"hr"});adminRenderCanvas();adminGenerateHtml();});
-for(const id of ["adminFmtBold","adminFmtItalic","adminFmtUnderline","adminFmtStrike","adminFmtLink","adminFmtAbbr","adminFmtUnlink","adminFmtSup","adminFmtSub","adminFmtBox","adminFmtUl","adminFmtOl","adminFmtIndent","adminFmtOutdent","adminAlignLeft","adminAlignCenter","adminAlignRight","adminAlignJustify"])rbGet(id).addEventListener("mousedown",e=>e.preventDefault());
-rbGet("adminFmtBold").addEventListener("click",()=>adminExec("bold"));
-rbGet("adminFmtItalic").addEventListener("click",()=>adminExec("italic"));
-rbGet("adminFmtUnderline").addEventListener("click",()=>adminExec("underline"));
-rbGet("adminFmtStrike").addEventListener("click",()=>adminExec("strikeThrough"));
-rbGet("adminFmtLink").addEventListener("click",adminLink);
-rbGet("adminFmtAbbr").addEventListener("click",()=>adminAbbr());
+for(const id of ["adminFmtBold","adminFmtItalic","adminFmtUnderline","adminFmtStrike","adminFmtLink","adminFmtAbbr","adminFmtUnlink","adminFmtSup","adminFmtSub","adminFmtBox","adminFmtUl","adminFmtOl","adminFmtIndent","adminFmtOutdent","adminAlignLeft","adminAlignCenter","adminAlignRight","adminAlignJustify"])rbGet(id).addEventListener("mousedown",e=>{adminRememberRange();e.preventDefault();});
+rbGet("adminFmtBold").addEventListener("click",()=>adminExec("bold",null,true));
+rbGet("adminFmtItalic").addEventListener("click",()=>adminExec("italic",null,true));
+rbGet("adminFmtUnderline").addEventListener("click",()=>adminExec("underline",null,true));
+rbGet("adminFmtStrike").addEventListener("click",()=>adminExec("strikeThrough",null,true));
+rbGet("adminFmtLink").addEventListener("click",()=>adminLink(true));
+rbGet("adminFmtAbbr").addEventListener("click",()=>adminAbbr(true));
 rbGet("adminImageUrlFull").addEventListener("input",adminRefreshImageUrlAuto);
 rbGet("adminImageUrlAuto").addEventListener("change",adminRefreshImageUrlAuto);
 rbGet("adminImageUrlApply").addEventListener("click",adminApplyImageUrls);
@@ -6558,14 +6631,14 @@ rbGet("adminLinkUrl").addEventListener("keydown",e=>{
   if(e.key==="Enter"){e.preventDefault();adminApplyLink();}
   if(e.key==="Escape"){e.preventDefault();adminCloseLinkPanel(true);}
 });
-rbGet("adminFmtUnlink").addEventListener("click",()=>adminExec("unlink"));
-rbGet("adminFmtSup").addEventListener("click",()=>adminExec("superscript"));
-rbGet("adminFmtSub").addEventListener("click",()=>adminExec("subscript"));
+rbGet("adminFmtUnlink").addEventListener("click",()=>adminExec("unlink",null,true));
+rbGet("adminFmtSup").addEventListener("click",()=>adminExec("superscript",null,true));
+rbGet("adminFmtSub").addEventListener("click",()=>adminExec("subscript",null,true));
 rbGet("adminFmtBox").addEventListener("click",adminQuickBox);
-rbGet("adminFmtUl").addEventListener("click",()=>adminExec("insertUnorderedList"));
-rbGet("adminFmtOl").addEventListener("click",()=>adminExec("insertOrderedList"));
-rbGet("adminFmtIndent").addEventListener("click",()=>adminExec("indent"));
-rbGet("adminFmtOutdent").addEventListener("click",()=>adminExec("outdent"));
+rbGet("adminFmtUl").addEventListener("click",()=>adminExec("insertUnorderedList",null,true));
+rbGet("adminFmtOl").addEventListener("click",()=>adminExec("insertOrderedList",null,true));
+rbGet("adminFmtIndent").addEventListener("click",()=>adminExec("indent",null,true));
+rbGet("adminFmtOutdent").addEventListener("click",()=>adminExec("outdent",null,true));
 rbGet("adminAlignLeft").addEventListener("click",()=>adminSetAlignment("left"));
 rbGet("adminAlignCenter").addEventListener("click",()=>adminSetAlignment("center"));
 rbGet("adminAlignRight").addEventListener("click",()=>adminSetAlignment("right"));
@@ -6586,6 +6659,91 @@ adminInitCharTools();
 document.addEventListener("selectionchange",()=>{if(adminActiveEditable)adminRememberRange();});
 adminRenderImageLibrary();adminRenderCanvas();
 
+const DRAFT_DB="rbtools-editor-recovery-v1";
+const recoverySession=globalThis.crypto?.randomUUID?.()||String(Date.now())+"-"+Math.random();
+let recoveryLast="",recoveryWriting=false;
+function recoveryStatus(t){rbGet("draftRecoveryStatus").textContent=t;}
+function recoveryDb(){
+  return new Promise((resolve,reject)=>{
+    const req=indexedDB.open(DRAFT_DB,1);
+    req.onupgradeneeded=()=>req.result.createObjectStore("drafts",{keyPath:"key"});
+    req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);
+  });
+}
+async function recoveryStore(mode,action){
+  const db=await recoveryDb();
+  try{return await new Promise((resolve,reject)=>{
+    const tx=db.transaction("drafts",mode),req=action(tx.objectStore("drafts"));
+    tx.oncomplete=()=>resolve(req?.result);tx.onabort=tx.onerror=()=>reject(tx.error||req?.error);
+  });}finally{db.close();}
+}
+function recoverySnapshot(){
+  return {title:rbGet("adminTitle").value,labels:rbGet("bloggerLabels").value,type:rbGet("adminContentType").value,
+    author:rbGet("adminAuthor").value,footer:rbGet("adminFooter").value,lead:adminLeadHtml,leadAlign:adminLeadAlign,
+    blocks:adminBlocks,images:adminImages,sources:adminSourcesHtml,main:adminMainImageId,seq:adminSeq,
+    checklist:adminNewsChecklistUl,checklistSafe:adminNewsChecklistLastSafeUl,checklistTouched:adminNewsChecklistTouched,
+    protectedChecklist:bloggerDraftProtectedChecklistUl,blogId:rbGet("bloggerBlogSelect").value,
+    postId:String(bloggerCurrentPost?.id||""),postStatus:String(bloggerCurrentPost?.status||""),postUpdated:bloggerCurrentPost?.updated||"",
+    source:rbGet("adminSource").value,imageSource:rbGet("adminImageSource").value,liveDate:rbGet("adminLiveDate").value};
+}
+async function recoverySave(){
+  if(!rbGet("draftLocalAuto").checked||recoveryWriting)return;
+  if(!adminHasMeaningfulContent()&&!adminLeadHtml&&!rbGet("adminSource").value&&!rbGet("adminImageSource").value)return;
+  const value=JSON.stringify(recoverySnapshot());
+  if(value===recoveryLast)return;
+  recoveryWriting=true;
+  try{
+    await recoveryStore("readwrite",store=>store.put({key:recoverySession,when:Date.now(),value}));
+    recoveryLast=value;recoveryStatus("Helyi másolat mentve: "+new Date().toLocaleTimeString("hu-HU"));
+  }catch(e){recoveryStatus("A helyi mentés sikertelen: "+e.message);}
+  finally{recoveryWriting=false;}
+}
+async function recoveryRestore(){
+  try{
+    const rows=await recoveryStore("readonly",store=>store.getAll());
+    const row=(rows||[]).sort((a,b)=>b.when-a.when)[0];
+    if(!row){recoveryStatus("Nincs helyi helyreállítási mentés.");return;}
+    const v=JSON.parse(row.value);
+    if(!Array.isArray(v.blocks)||!Array.isArray(v.images)||!["article","news","live","static"].includes(v.type))throw Error("Érvénytelen helyi mentés.");
+    if(!window.confirm("Helyi másolat visszaállítása ("+new Date(row.when).toLocaleString("hu-HU")+")? A jelenlegi szerkesztő tartalma lecserélődik."))return;
+    if(rbGet("tab-admin")?.dataset.editorMode==="live")throw Error("Előbb lépj ki az éles cikk szerkesztési módjából.");
+    let post=null;
+    if(v.postId){
+      if(v.postStatus!=="draft")throw Error("Publikált vagy időzített cikk helyreállításához használd a kézi HTML-mentést; nem kapcsoljuk automatikusan éles cikkhez.");
+      if(!bloggerConnected()||rbGet("bloggerBlogSelect").value!==v.blogId)throw Error("Előbb kapcsolódj a mentéshez tartozó Blogger-bloghoz.");
+      post=await bloggerApi("/blogs/"+encodeURIComponent(v.blogId)+"/posts/"+encodeURIComponent(v.postId)+"?view=ADMIN");
+      if(String(post.status).toLowerCase()!=="draft"||String(post.id)!==v.postId)throw Error("Az eredeti Blogger-piszkozat már nem elérhető piszkozatként.");
+      if(v.postUpdated&&post.updated!==v.postUpdated&&!window.confirm("A Blogger-piszkozat időközben módosult. A helyi változatot csak a szerkesztőbe töltsük vissza?"))return;
+      rbGet("draftCloudAuto").checked=false;
+    }
+    await recoverySave();
+    adminBlocks=v.blocks;adminImages=v.images;adminLeadHtml=v.lead;adminLeadAlign=v.leadAlign;adminSourcesHtml=v.sources;
+    adminMainImageId=v.main;adminSeq=v.seq;adminNewsChecklistUl=v.checklist;adminNewsChecklistLastSafeUl=v.checklistSafe;
+    adminNewsChecklistTouched=!!v.checklistTouched;bloggerDraftProtectedChecklistUl=v.protectedChecklist||"";
+    for(const [id,value] of Object.entries({adminTitle:v.title,bloggerLabels:v.labels,adminContentType:v.type,adminAuthor:v.author,adminFooter:v.footer,adminSource:v.source,adminImageSource:v.imageSource,adminLiveDate:v.liveDate}))rbGet(id).value=value||"";
+    bloggerCurrentPost=post;bloggerKnownSnapshot=null;bloggerSaveError="";
+    adminContentTypeChanged(false);adminRenderImageLibrary();adminRenderCanvas();adminGenerateHtml(false);bloggerPostMeta();
+    recoveryLast="";recoveryStatus("Helyi másolat visszaállítva. A Bloggerbe még nem mentettük.");
+  }catch(e){recoveryStatus("Visszaállítás: "+e.message);}
+}
+rbGet("draftLocalAuto").addEventListener("change",()=>{if(rbGet("draftLocalAuto").checked)recoverySave();else recoveryStatus("Automatikus helyi mentés kikapcsolva; a korábbi másolat külön törölhető.");});
+rbGet("draftRestore").addEventListener("click",recoveryRestore);
+rbGet("draftForget").addEventListener("click",async()=>{if(!window.confirm("Minden RBTools helyi helyreállítási másolat törlése ezen a böngészőn?"))return;rbGet("draftLocalAuto").checked=false;try{await recoveryStore("readwrite",s=>s.clear());recoveryLast="";recoveryStatus("Helyi másolatok törölve.");}catch(e){recoveryStatus(e.message);}});
+setInterval(recoverySave,30000);
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="hidden")recoverySave();});
+setInterval(()=>{
+  bloggerSetUi();
+},15000);
+setInterval(async()=>{
+  if(!rbGet("draftCloudAuto").checked||!bloggerConnected()||bloggerSavePending||bloggerSaveError||!bloggerKnownSnapshot||!bloggerCurrentPost?.id||String(bloggerCurrentPost.status).toLowerCase()!=="draft"||rbGet("adminContentType").value==="static"||bloggerSnapshotEquals(bloggerKnownSnapshot,bloggerLocalSnapshot()))return;
+  const blogId=rbGet("bloggerBlogSelect").value,postId=String(bloggerCurrentPost.id),updated=bloggerCurrentPost.updated;
+  try{
+    const remote=await bloggerApi("/blogs/"+encodeURIComponent(blogId)+"/posts/"+encodeURIComponent(postId)+"?view=ADMIN");
+    if(!updated||remote.updated!==updated||String(remote.status).toLowerCase()!=="draft")throw Error("A Blogger-piszkozat távolról változott; automatikus felülírás leállítva.");
+    if(bloggerSavePending||rbGet("bloggerBlogSelect").value!==blogId||String(bloggerCurrentPost?.id)!==postId)return;
+    await bloggerSaveDraft({resetSchedule:false,background:true});
+  }catch(e){rbGet("draftCloudAuto").checked=false;recoveryStatus("Automatikus Blogger-mentés leállt: "+e.message);}
+},300000);
 
 /* ---------- Önálló keretes konverter ---------- */
 function currentBoxMode(){

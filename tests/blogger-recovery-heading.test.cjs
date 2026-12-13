@@ -1,0 +1,18 @@
+"use strict";
+const assert=require("node:assert/strict"),fs=require("node:fs"),path=require("node:path");
+const s=fs.readFileSync(path.join(__dirname,"..","index.html"),"utf8");
+const extract=(name,next)=>s.slice(s.indexOf("function "+name+"("),s.indexOf(next,s.indexOf("function "+name+"(")));
+const source=extract("adminApplyBlockType",'\nfor(const id of ["adminAddH3"');
+const blocks=[{id:"a",type:"p",html:"<b>Alcím</b>"},{id:"b",type:"p",html:"Másik"}];
+const el={isConnected:true,innerHTML:"<b>Alcím</b>",dataset:{adminBlockId:"a",adminAlignTarget:"block"}};
+const run=new Function("adminBlocks","adminActiveEditable", "const adminDefaultAlign=t=>t==='p'?'justify':'center'; const adminUid=()=> 'new';const adminRenderCanvas=()=>{},adminGenerateHtml=()=>{},adminFocusBlockEnd=()=>{},rbGet=()=>({});"+source+"return adminApplyBlockType;")(blocks,el);
+assert.equal(run("h3"),true);assert.equal(blocks.length,2);assert.equal(blocks[0].type,"h3");assert.equal(blocks[0].html,"<b>Alcím</b>");
+assert.equal(run("p"),true);assert.equal(blocks[0].type,"p");assert.equal(run("h4",true),true);assert.equal(blocks[1].type,"h4");
+assert.match(s,/BLOGGER_REQUEST_TIMEOUT=120000/);
+assert.match(s,/bloggerEnsureSaveAccess\(blogId\)/);
+assert.match(s,/method==="GET"\?2:1/);
+assert.match(s,/setInterval\(recoverySave,30000\)/);
+assert.match(s,/remote.updated!==updated/);
+assert.match(s,/background:true/);
+assert.match(s,/indexedDB.open\(DRAFT_DB,1\)/);
+console.log("Heading conversion, timeout, token renewal, local recovery and draft-only autosave: PASS");
