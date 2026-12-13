@@ -46,10 +46,12 @@ async function daily(s,day){
  if(!DAY.test(day))throw Error("Érvénytelen dátum.");
  const p="reports/"+day;
  const [st,latest,original,pointer,closure,partial]=await Promise.all(["digest_v43/status.json","latest-run.json","publication/manifest.json","publication_revisions/latest.json","closure_decision.json","partial_publication/latest.json"].map(f=>raw(s,p+"/"+f)));
- let manifest=original,receipt=null,invalid=false;
- if(pointer){if(pointer.issue_date!==day||!SHA.test(pointer.sha256||"")){invalid=true;manifest=null;}else{const b=p+"/publication_revisions/"+pointer.sha256;[manifest,receipt]=await Promise.all([raw(s,b+"/manifest.json"),raw(s,b+"/delivery.json")]);if(manifest?.sha256!==pointer.sha256){invalid=true;manifest=null;}}}
- else if(manifest)receipt=await raw(s,p+"/editorial_delivery.json");
- const pdf=verified(manifest,receipt,{day});
+ let manifest=original,receipt=null,post=null,invalid=false;
+ if(pointer){if(pointer.issue_date!==day||!SHA.test(pointer.sha256||"")){invalid=true;manifest=null;}else{const b=p+"/publication_revisions/"+pointer.sha256;[manifest,receipt,post]=await Promise.all([raw(s,b+"/manifest.json"),raw(s,b+"/delivery.json"),raw(s,b+"/delivery_postflight.json")]);if(manifest?.sha256!==pointer.sha256){invalid=true;manifest=null;}}}
+ else if(manifest)[receipt,post]=await Promise.all([raw(s,p+"/editorial_delivery.json"),raw(s,p+"/editorial_delivery_postflight.json")]);
+ const journal=await raw(s,"delivery/"+day+"/status.json","delivery-data").catch(()=>null);
+ const delivery=deliveryState(day,manifest,receipt,post,journal);
+ const pdf=delivery.pdf;
  let prior=null;
  if(pointer&&!pdf){
    const old=original?verified(original,await raw(s,p+"/editorial_delivery.json"),{day}):null;
@@ -67,7 +69,18 @@ async function daily(s,day){
    }
    prior=known.sort((a,b)=>Date.parse(b.verified)-Date.parse(a.verified))[0]||null;
  }
- return {day,st,latest,manifest,pdf,prior,closure,partial,invalid};
+ return {day,st,latest,manifest,pdf,prior,closure,partial,invalid,delivery};
+}
+function deliveryState(day,m,receipt,post,journal){
+ const candidate=verified(m,receipt,{day});
+ const confirmed=!!(candidate&&post?.schema==="press-review-drive-postflight-v1"&&post.issue_date===day&&post.sha256===m.sha256&&post.drive_file_id===receipt.drive_file_id&&post.bytes===m.bytes&&post.pages===m.pages&&post.content_verified===true&&post.unique_filename_verified===true&&Number.isFinite(Date.parse(post.verified_at||"")));
+ const log=journal?.schema==="press-review-delivery-v446"&&journal.issue_date===day&&journal.sha256===m?.sha256?journal:null;
+ const laterProblem=log&&log.state==="retry"&&Date.parse(log.updated_at)>Date.parse(post?.verified_at||"");
+ // Historic pre-V43 receipts are valid without a postflight; recent ones
+ // require both exact bytes and uniqueness of the canonical filename.
+ const historic=!!(candidate&&day<"2026-12-08");
+ const pdf=(!laterProblem&&(confirmed||historic))?candidate:null;
+ return {pdf,log,confirmed,historic,candidate,post:confirmed?post:null};
 }
 function stage(d){
  if(d.invalid)return ["bad","A revíziós archívum hiányos vagy ellentmondásos"];
@@ -77,7 +90,7 @@ function stage(d){
   if(d.st?.sha256&&d.st.sha256!==d.pdf.sha)return ["warn","PDF átadva; újabb szerkesztési állapot még nem igazolt"];
   return ["ok","Végleges PDF átadása igazolt"];
  }
- if(d.manifest?.edition_complete===true)return ["warn","Végleges PDF archiválva; Drive-átadás még nem igazolt"];
+ if(d.manifest?.edition_complete===true)return ["warn",d.delivery?.log?.state==="retry"?"Végleges PDF archiválva; Drive-újrapróbálkozás ütemezve":"Végleges PDF archiválva; Drive-átadás még nem igazolt"];
  if(d.st?.editorial_quality_issues?.length||d.st?.closure_errors?.length)return ["bad","Minőségkapu / lezárási akadály"];
  if(d.st||d.partial)return ["warn","Szerkesztés vagy munkakiadás"];
  if(d.latest)return ["warn","Forrásgyűjtési csomag rendelkezésre áll"];
@@ -91,6 +104,16 @@ function renderDaily(d){
  b.append(el("p","Kutatási állapot: "+when(d.latest?.finished)+" · Szerkesztési állapot: "+when(d.st?.checked_at),"muted"));
  if(d.pdf)pdfLine(b,d.pdf);if(d.prior)pdfLine(b,d.prior,"Legutóbbi ismert korábbi átadás (Drive-elérhetősége ellenőrizendő)");
  renderFlow(b,d);
+ const dl=d.delivery,log=dl?.log;
+ const db=el("div",undefined,"note");db.append(el("h3","Drive-átadás · V44.6"));
+ const states={uploading:"Tartalomfrissítés folyamatban",bytes_verified:"Bájtpontos visszaolvasás sikeres; lezárási igazolásra vár",retry:"Újrapróbálkozás ütemezve",verified:"Átadás ellenőrizve",superseded_before_switch:"Újabb revízió érkezett",superseded_after_upload:"Újabb revízió érkezett"};
+ db.append(el("p",dl?.pdf?"Igazolt átadás és egyedi fájlnév":log?(states[log.state]||log.state):d.manifest?"Archivált PDF; átadási napló még nincs":"Nincs átadható PDF",dl?.pdf?"ok":"warn"));
+ if(log){db.append(el("p","Utolsó átadási állapot: "+when(log.updated_at)+" · SHA "+String(log.sha256).slice(0,12),"muted"));
+ if(log.reason)db.append(el("p",log.reason,"warn"));
+ if(log.next_retry_at)db.append(el("p","Következő próbálkozás: "+when(log.next_retry_at)+" · "+num(log.attempt)+". kísérlet","muted"));}
+ if(dl?.post)db.append(el("p","Fájlnév: "+dl.post.filename+" · végső visszaellenőrzés: "+when(dl.post.verified_at),"muted"));
+ if(dl?.candidate&&!dl.pdf)pdfLine(db,dl.candidate,"Feltöltött fájl (végső ellenőrzés függőben)");
+ b.append(db);
  if(d.closure)note(b,"Lezárási döntés rögzítve: "+String(d.closure.state||d.closure.decision||"részletek az archívumban"));
  const s=d.st||{},c=s.coverage?.[d.day],v=c?.status_counts||{},q=d.latest?.v44, metrics=el("div",undefined,"metrics");
  if(c&&c.required>0){const visited=(v.visited_not_audited||0)+(v.human_reviewed||0)+(v.audited||0);const pct=coverageOf(s,d.day);metric(metrics,pct,"Gépi lefedettség (%)",pct>=95?"ok":"warn");metric(metrics,visited,"Meglátogatott / "+c.required);metric(metrics,v.fetch_error||0,"Forráshiba","bad");metric(metrics,(v.not_attempted||0)+(v.no_record||0),"Nem dokumentált");}
