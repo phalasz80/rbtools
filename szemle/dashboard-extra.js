@@ -35,12 +35,12 @@ export function flowOf(d){
 export function failureHistory(rows){
  const errors=new Set(["failure","timed_out","startup_failure","action_required","stale"]);
  return rows.filter(x=>x.status==="completed"&&errors.has(x.conclusion)).map(x=>{
-   const newer=rows.filter(y=>y.status==="completed"&&y.conclusion==="success"&&y.workflow_id===x.workflow_id&&!!x.workflow_id&&y.head_branch===x.head_branch&&y.event===x.event&&Date.parse(y.created_at)>Date.parse(x.created_at))
-    .sort((a,b)=>Date.parse(b.created_at)-Date.parse(a.created_at))[0];
-   const sameWork=!!newer&&(newer.head_sha===x.head_sha||
-      (x.event==="pull_request"&&x.pull_requests?.some(p=>newer.pull_requests?.some(q=>q.number===p.number)))||
-      (x.event==="pull_request"&&x.head_branch&&x.head_branch!=="main"&&newer.head_branch===x.head_branch));
-   return {run:x,newer:newer||null,state:sameWork?"recovered":newer?"later_success":"unconfirmed"};
+   const candidates=rows.filter(y=>y.status==="completed"&&y.conclusion==="success"&&y.workflow_id===x.workflow_id&&!!x.workflow_id&&y.head_branch===x.head_branch&&y.event===x.event&&Date.parse(y.created_at)>Date.parse(x.created_at))
+    .sort((a,b)=>Date.parse(b.created_at)-Date.parse(a.created_at));
+   const exact=candidates.find(y=>(!!x.head_sha&&y.head_sha===x.head_sha)||
+      (x.event==="pull_request"&&x.pull_requests?.some(p=>y.pull_requests?.some(q=>q.number===p.number))));
+   const newer=exact||candidates[0];
+   return {run:x,newer:newer||null,state:exact?"recovered":newer?"later_success":"unconfirmed"};
  });
 }
 export function historyRow(day,st,original,latest,firstPdf,coverageOverride){
