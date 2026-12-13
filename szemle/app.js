@@ -1,7 +1,8 @@
 "use strict";
+import {coverageOf,localMinutes,deadlineState,flowOf,failureHistory,historyRow} from "./dashboard-extra.js?v=1.2";
 const REPO="phalasz80/daily-press-review", TZ="Europe/Budapest", DAY=/^\d{4}-\d{2}-\d{2}$/, SHA=/^[a-f0-9]{64}$/, SID=/^[a-z0-9][a-z0-9_-]{7,79}$/, DID=/^[A-Za-z0-9_-]{10,150}$/;
 const $=id=>document.getElementById(id);
-let token="",generation=0,busy=false,timer=null,controller=null,specialLoaded=false;
+let token="",generation=0,busy=false,timer=null,controller=null,specialLoaded=false,historyBusy=false,historyRows=null,specialAt=0;
 function el(tag,text,cls){const n=document.createElement(tag);if(text!==undefined)n.textContent=String(text);if(cls)n.className=cls;return n;}
 function link(text,url,cls){const n=el("a",text,cls);n.href=url;n.target="_blank";n.rel="noopener noreferrer";return n;}
 function dayOf(date=new Date()){const p=Object.fromEntries(new Intl.DateTimeFormat("en-CA",{timeZone:TZ,year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(date).map(x=>[x.type,x.value]));return p.year+"-"+p.month+"-"+p.day;}
@@ -47,7 +48,23 @@ async function daily(s,day){
  if(pointer){if(pointer.issue_date!==day||!SHA.test(pointer.sha256||"")){invalid=true;manifest=null;}else{const b=p+"/publication_revisions/"+pointer.sha256;[manifest,receipt]=await Promise.all([raw(s,b+"/manifest.json"),raw(s,b+"/delivery.json")]);if(manifest?.sha256!==pointer.sha256){invalid=true;manifest=null;}}}
  else if(manifest)receipt=await raw(s,p+"/editorial_delivery.json");
  const pdf=verified(manifest,receipt,{day});
- const prior=pointer&&!pdf&&original?verified(original,await raw(s,p+"/editorial_delivery.json"),{day}):null;
+ let prior=null;
+ if(pointer&&!pdf){
+   const old=original?verified(original,await raw(s,p+"/editorial_delivery.json"),{day}):null;
+   const dirs=await list(s,p+"/publication_revisions");
+   const hashes=dirs.filter(x=>x.type==="dir"&&SHA.test(x.name)&&x.name!==pointer.sha256).map(x=>x.name);
+   const known=old?[old]:[];
+   // Keep old receipts private; a receipt is evidence of prior delivery, not proof the old file still exists.
+   for(let i=0;i<Math.min(hashes.length,24);i+=4){
+     const results=await Promise.all(hashes.slice(i,i+4).map(async hash=>{
+       const base=p+"/publication_revisions/"+hash;
+       const rr=await raw(s,base+"/delivery.json");if(!rr)return null;
+       const mm=await raw(s,base+"/manifest.json");return mm?.sha256===hash?verified(mm,rr,{day}):null;
+     }));
+     known.push(...results.filter(Boolean));
+   }
+   prior=known.sort((a,b)=>Date.parse(b.verified)-Date.parse(a.verified))[0]||null;
+ }
  return {day,st,latest,manifest,pdf,prior,closure,partial,invalid};
 }
 function stage(d){
@@ -70,10 +87,11 @@ function pdfLine(box,p,label="PDF megnyitása"){const a=el("div",undefined,"line
 function renderDaily(d){
  const b=$("daily");b.replaceChildren(el("h2",d.day+" · napi kiadás"));const [tone,label]=stage(d);b.append(el("p",label,"state "+tone));
  b.append(el("p","Kutatási állapot: "+when(d.latest?.finished)+" · Szerkesztési állapot: "+when(d.st?.checked_at),"muted"));
- if(d.pdf)pdfLine(b,d.pdf);if(d.prior)pdfLine(b,d.prior,"Korábbi igazolt változat (elérhetősége a Drive-on ellenőrizendő)");
+ if(d.pdf)pdfLine(b,d.pdf);if(d.prior)pdfLine(b,d.prior,"Legutóbbi ismert korábbi átadás (Drive-elérhetősége ellenőrizendő)");
+ renderFlow(b,d);
  if(d.closure)note(b,"Lezárási döntés rögzítve: "+String(d.closure.state||d.closure.decision||"részletek az archívumban"));
  const s=d.st||{},c=s.coverage?.[d.day],v=c?.status_counts||{},q=d.latest?.v44, metrics=el("div",undefined,"metrics");
- if(c&&c.required>0){const visited=(v.visited_not_audited||0)+(v.human_reviewed||0);const pct=Math.round(1000*visited/c.required)/10;metric(metrics,pct,"Gépi lefedettség (%)",pct>=95?"ok":"warn");metric(metrics,visited,"Meglátogatott / "+c.required);metric(metrics,v.fetch_error||0,"Forráshiba","bad");metric(metrics,(v.not_attempted||0)+(v.no_record||0),"Nem dokumentált");}
+ if(c&&c.required>0){const visited=(v.visited_not_audited||0)+(v.human_reviewed||0)+(v.audited||0);const pct=coverageOf(s,d.day);metric(metrics,pct,"Gépi lefedettség (%)",pct>=95?"ok":"warn");metric(metrics,visited,"Meglátogatott / "+c.required);metric(metrics,v.fetch_error||0,"Forráshiba","bad");metric(metrics,(v.not_attempted||0)+(v.no_record||0),"Nem dokumentált");}
  else if(q){metric(metrics,q.route_actions?.done_machine_only,"Meglátogatott / "+num(q.source_count));metric(metrics,q.cooldown_sources,"Halasztott forrás","warn");}
  metric(metrics,s.summary_count,"Magyar összefoglaló");metric(metrics,s.deferred_headline_count,"Feldolgozatlan cím","warn");metric(metrics,s.uncertain_count,"Bizonytalan dátum","warn");metric(metrics,s.translation_pending,"Függő fordítás");b.append(metrics);
  if(q){const a=el("div",undefined,"metrics");for(const [name,x] of Object.entries(q.providers||{})){const m=el("div",undefined,"metric");m.append(el("b",num(x.novel)),el("small",name+" · "+num(x.sent)+" keresés · új jelöltek"));if(x.pause_until*1000>Date.now())m.append(el("p","Pihentetés: "+when(new Date(x.pause_until*1000).toISOString()),"warn"));a.append(m);}b.append(el("h2","Legutóbbi gyűjtési futás · V"+q.version),a);}
@@ -84,10 +102,10 @@ function renderDaily(d){
 }
 const stateName=(status,conclusion)=>status==="completed"?({success:["ok","Sikeres"],failure:["bad","Sikertelen"],cancelled:["warn","Megszakítva"],skipped:["","Kihagyva"],timed_out:["bad","Időtúllépés"]}[conclusion]||["warn",conclusion||status]):(["in_progress","queued","pending","waiting","requested"].includes(status)?["warn",({in_progress:"Fut",queued:"Várólistán",pending:"Függőben",waiting:"Várakozik",requested:"Kérve"}[status])]:["warn",status||"Ismeretlen"]);
 async function runs(s){
- const r=await s.api("/actions/runs?per_page=20");const rows=r.workflow_runs||[];
- const detail=rows.filter(x=>x.status!=="completed"||x.conclusion==="failure").slice(0,5);
+ const r=await s.api("/actions/runs?per_page=50");const rows=r.workflow_runs||[];
+ const detail=rows.filter(x=>x.status!=="completed"||["failure","timed_out","startup_failure","action_required","stale"].includes(x.conclusion)).slice(0,8);
  const jobs=await Promise.all(detail.map(async x=>{try{return [x.id,(await s.api("/actions/runs/"+x.id+"/jobs?per_page=20")).jobs||[]];}catch(e){return [x.id,null];}}));
- if(s.g!==generation)return;const lookup=new Map(jobs),b=$("runs");b.replaceChildren();
+ if(s.g!==generation)return;const lookup=new Map(jobs),b=$("runs");b.replaceChildren();renderFailures(rows,lookup);
  if(!rows.length)b.append(el("p","Nincs futás."));
  for(const x of rows.slice(0,15)){if(!Number.isSafeInteger(x.id))continue;const line=el("div",undefined,"line"),left=el("div"),[tone,label]=stateName(x.status,x.conclusion);
  left.append(el("b",x.name||x.display_title||"Futás"),el("span",when(x.created_at)+" · "+(x.head_sha||"").slice(0,7)+" · "+(x.head_branch||""),"muted"));
@@ -105,7 +123,7 @@ async function specials(s){
  if(SHA.test(m?.sha256||"")){const base=p+"/versions/"+m.sha256;const [manifest,r]=await Promise.all([raw(s,base+"/special_manifest.json"),raw(s,base+"/delivery.json")]);if(manifest?.sha256===m.sha256)pdf=verified(manifest,r,{id});}
  return {id,st,m,q,pdf};}));
  if(s.g!==generation)return;b.replaceChildren();if(!data.length)b.append(el("p","A lekért archívumban és a legutóbbi kérések között nincs rendkívüli kiadás.","muted"));
- for(const x of data){const line=el("div",undefined,"line"),l=el("div");l.append(el("b",x.id),el("span",when(x.m?.window_start||x.q?.start)+" – "+when(x.m?.window_end||x.q?.end),"muted"));const label=x.pdf?"Végleges PDF igazolt":x.m?.edition_complete?"Drive-átadás nem igazolt":x.st?.editorial_quality_issues?.length?"Minőségi akadály":x.m?"Munkakiadás":x.q&&Date.parse(x.q.expires_utc)<Date.now()?"Kérés lejárt; nincs archívum":"Kérés rögzítve; archívum még nincs";l.append(el("p",label,x.pdf?"ok":"warn"));line.append(l);if(x.pdf)line.append(link("PDF",x.pdf.url,"pdf"));b.append(line);}specialLoaded=true;
+ for(const x of data){const line=el("div",undefined,"line"),l=el("div");l.append(el("b",x.id),el("span",when(x.m?.window_start||x.q?.start)+" – "+when(x.m?.window_end||x.q?.end),"muted"));const label=x.pdf?"Végleges PDF igazolt":x.m?.edition_complete?"Drive-átadás nem igazolt":x.st?.editorial_quality_issues?.length?"Minőségi akadály":x.m?"Munkakiadás":x.q&&Date.parse(x.q.expires_utc)<Date.now()?"Kérés lejárt; nincs archívum":"Kérés rögzítve; archívum még nincs";l.append(el("p",label,x.pdf?"ok":"warn"));line.append(l);if(x.pdf)line.append(link("PDF",x.pdf.url,"pdf"));b.append(line);}specialLoaded=true;specialAt=Date.now();
 }
 async function archive(s){
  const b=$("archive");b.replaceChildren(el("p","Előzmények lekérése…","muted"));const today=dayOf(),dates=Array.from({length:7},(_,i)=>shift(today,-i-1));
@@ -114,12 +132,78 @@ async function archive(s){
 }
 async function refresh(full=false){
  if(!token||busy)return;busy=true;$("refresh").disabled=true;$("specialRefresh").disabled=true;const s=session();error("");
- try{const day=$("day").value;const d=await daily(s,day);if(s.g!==generation)return;renderDaily(d);await runs(s);if(full||!specialLoaded)await specials(s);if(s.g===generation)$("stamp").textContent="Lekérdezve: "+when(new Date().toISOString());}
+ try{const day=$("day").value;const d=await daily(s,day);if(s.g!==generation)return;renderDaily(d);await runs(s);if(full||!specialLoaded||Date.now()-specialAt>300000)await specials(s);if(s.g===generation)$("stamp").textContent="Lekérdezve: "+when(new Date().toISOString());}
  catch(e){if(s.g===generation){error("Frissítési hiba: "+e.message+" A megmaradt adatok korábbi lekérdezésből származhatnak.");$("stamp").textContent="Az utolsó frissítés nem teljesült.";}}
  finally{if(s.g===generation){busy=false;$("refresh").disabled=false;$("specialRefresh").disabled=false;}}
 }
-function logout(){generation++;if(controller)controller.abort();controller=null;token="";busy=false;specialLoaded=false;clearInterval(timer);$("token").value="";$("dashboard").hidden=true;$("login").hidden=false;$("disconnect").hidden=true;for(const k of ["daily","runs","special","archive"])$(k).replaceChildren();$("stamp").textContent="";error("");}
-$("auth").addEventListener("submit",async e=>{e.preventDefault();const key=$("token").value.trim();if(!key)return;logout();token=key;controller=new AbortController();const s=session();try{const repo=await s.api("");if(repo.full_name?.toLowerCase()!==REPO||repo.private!==true)throw Error("A privát repository nem igazolható.");await s.api("/contents/reports?ref=research-data");await s.api("/actions/runs?per_page=1");if(s.g!==generation)return;$("login").hidden=true;$("dashboard").hidden=false;$("disconnect").hidden=false;$("day").value=dayOf();await refresh(true);if(s.g===generation)timer=setInterval(()=>{if($("auto").checked&&!document.hidden)refresh(true);},90000);}catch(e){if(s.g===generation){logout();error(e.message);}}});
+function logout(){generation++;if(controller)controller.abort();controller=null;token="";busy=false;specialLoaded=false;clearInterval(timer);$("token").value="";$("dashboard").hidden=true;$("login").hidden=false;$("disconnect").hidden=true;historyBusy=false;historyRows=null;specialAt=0;for(const k of ["daily","runs","special","archive","failures","history"])$(k).replaceChildren();$("historyRefresh").disabled=false;$("stamp").textContent="";error("");}
+
+function renderFlow(b,d){
+ const grid=el("ol",undefined,"pipeline");for(const x of flowOf(d)){const item=el("li",undefined,"step "+x.tone);item.append(el("strong",x.label),el("span",x.state),el("small",when(x.detail),"muted"));grid.append(item);}
+ b.append(el("h2","Kiadási folyamat"),grid,el("p","A lépések archivált bizonyítékokon alapulnak; a folyamatban lévő programlépések a GitHub-listában látszanak. A sárga minőségjelzés nem egyenlő blokkoló hibával.","muted"));
+}
+function renderFailures(rows,lookup){
+ const b=$("failures");b.replaceChildren();
+ const data=failureHistory(rows),states=[["unconfirmed","Megoldás nem igazolt","bad"],["later_success","Későbbi siker, azonos hiba javítása nem igazolt","warn"],["recovered","Azonos fejlesztés vagy commit későbbi sikeres futása","ok"]];
+ for(const [state,title,tone] of states){const list=data.filter(x=>x.state===state),wrap=el("div",undefined,"failuregroup");wrap.append(el("h3",title+" ("+list.length+")",tone));for(const f of list){const x=f.run,line=el("div",undefined,"line"),left=el("div");left.append(el("b",x.name||"GitHub-futás"),el("span",when(x.created_at)+" · "+(x.head_branch||"")+" · "+(x.head_sha||"").slice(0,7),"muted"));
+ for(const j of lookup.get(x.id)||[])for(const st of j.steps||[])if(st.conclusion==="failure")left.append(el("span",j.name+" / "+st.name,"bad"));
+ const links=el("div");links.append(link("Hibás futás","https://github.com/"+REPO+"/actions/runs/"+x.id));if(f.newer)links.append(document.createTextNode(" · "),link("Későbbi siker","https://github.com/"+REPO+"/actions/runs/"+f.newer.id));line.append(left,links);wrap.append(line);}
+ if(!list.length)wrap.append(el("p","Nincs ilyen tétel a lekért futások között.","muted"));b.append(wrap);}
+}
+const NS="http://www.w3.org/2000/svg";
+function sv(tag,attrs={},txt){const n=document.createElementNS(NS,tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,String(v));if(txt!==undefined)n.textContent=txt;return n;}
+function clockMin(n){if(!Number.isFinite(n))return "–";const m=Math.floor(n),days=Math.floor(m/1440);return (days?("+"+days+" nap "):"")+String(Math.floor(m%1440/60)).padStart(2,"0")+":"+String(m%60).padStart(2,"0");}
+function chart(rows,title,series,{max=null,tick=null,goal=null}={}){
+ const outer=el("figure",undefined,"chartbox");outer.append(el("figcaption",title));
+ const w=760,h=210,l=55,r=20,t=18,bt=38,ww=w-l-r,hh=h-t-bt;
+ const values=rows.flatMap(row=>series.map(x=>row[x.key])).filter(Number.isFinite);
+ const top=max??Math.max(1,...values,...(goal===null?[]:[goal]));const ceiling=top>1&&max===null?Math.ceil(top/5)*5:top;
+ const y=v=>t+hh-(v/ceiling)*hh,x=i=>l+ww*i/Math.max(1,rows.length-1);
+ const svg=sv("svg",{viewBox:"0 0 "+w+" "+h,role:"img","aria-label":title});
+ for(let j=0;j<=4;j++){const v=ceiling*j/4,yy=y(v);svg.append(sv("line",{x1:l,y1:yy,x2:w-r,y2:yy,class:"chartgrid"}),sv("text",{x:l-7,y:yy+4,"text-anchor":"end",class:"axis"},tick?tick(v):num(Math.round(v*10)/10)));}
+ if(goal!==null&&goal<=ceiling)svg.append(sv("line",{x1:l,y1:y(goal),x2:w-r,y2:y(goal),class:"chartgoal"}));
+ rows.forEach((row,i)=>{if(i%5===0||i===rows.length-1)svg.append(sv("text",{x:x(i),y:h-12,"text-anchor":"middle",class:"axis"},row.day.slice(5).replace("-",".")));});
+ for(const sr of series){let prev=null;rows.forEach((row,i)=>{const v=row[sr.key];if(!Number.isFinite(v)){prev=null;return;}const px=x(i),py=y(v);if(prev)svg.append(sv("line",{x1:prev[0],y1:prev[1],x2:px,y2:py,class:"chartline "+sr.cls}));const c=sv("circle",{cx:px,cy:py,r:4,class:"chartpoint "+sr.cls});c.append(sv("title",{},row.day+" · "+sr.label+": "+(tick?tick(v):num(v))+(row.combined?" · összevont kiadás":"")));svg.append(c);prev=[px,py];});}
+ outer.append(svg);const legend=el("div",undefined,"legend");for(const sr of series)legend.append(el("span",sr.label,"legenditem "+sr.cls));if(goal!==null)legend.append(el("span","Cél: "+(tick?tick(goal):goal),"goaltext"));outer.append(legend);if(!values.length)outer.append(el("p","Nincs igazolt adat ebben az időszakban.","muted"));return outer;
+}
+function renderHistory(rows){
+ const b=$("history");b.replaceChildren();const yes=rows.filter(x=>x.deadline==="on_time").length,no=rows.filter(x=>x.deadline==="late").length,missing=rows.length-yes-no;
+ const metrics=el("div",undefined,"metrics");metric(metrics,yes,"07:30-ig igazolt","ok");metric(metrics,no,"07:30 után igazolt","warn");metric(metrics,missing,"Nincs igazolt első átadás");if(yes+no)metric(metrics,Math.round(1000*yes/(yes+no))/10,"Határidőtartás (% igazoltakból)");b.append(metrics);
+ const charts=el("div",undefined,"chartgridwrap");
+ charts.append(chart(rows,"Gépi forráslefedettség (%)",[{key:"coverage",label:"Lefedettség",cls:"series1"}],{max:100,goal:95}),chart(rows,"Legutóbbi archivált végleges összefoglalók",[{key:"count",label:"Összefoglalók",cls:"series1"}]),chart(rows,"Első végleges PDF és első igazolt Drive-átadás",[{key:"generated",label:"PDF",cls:"series1"},{key:"delivered",label:"Drive",cls:"series2"}],{tick:clockMin,goal:450}));
+ const deadlines=el("figure",undefined,"chartbox");deadlines.append(el("figcaption","Határidőtartás · naponként"));const strip=el("div",undefined,"deadline-strip");for(const row of rows){const t=row.deadline==="on_time"?"ok":row.deadline==="late"?"warn":"unknown";const cell=el("span",row.day.slice(8),t);cell.title=row.day+": "+(t==="ok"?"07:30-ig igazolt":t==="warn"?"07:30 után igazolt":"nincs igazolt első átadás");strip.append(cell);}deadlines.append(strip,el("p","Zöld: határidőn belül · sárga: késés · szürke: nincs igazolt adat","muted"));charts.append(deadlines);b.append(charts);
+ const details=el("details");details.append(el("summary","Napi adatok és összevont kiadások"));const wrap=el("div",undefined,"history-table"),table=el("table"),head=el("thead"),tr=el("tr");for(const x of ["Dátum","Lefedettség","Összefoglalók","Első PDF","Első Drive","Határidő","Megjegyzés"])tr.append(el("th",x));head.append(tr);table.append(head);const tbody=el("tbody");
+ for(const row of rows.slice().reverse()){const tr=el("tr");for(const x of [row.day,row.coverage===null?"–":num(row.coverage)+"%",num(row.count),clockMin(row.generated),clockMin(row.delivered),row.deadline==="on_time"?"Időben":row.deadline==="late"?"Késve":"Nem igazolt",row.error|| (row.combined?"Összevont: "+row.issueDates.join(" – "):"")])tr.append(el("td",x));tbody.append(tr);}table.append(tbody);wrap.append(table);details.append(wrap);b.append(details);
+ b.append(el("p","Az első átadás időpontja az eredeti végleges archívum igazolt visszaigazolásából származik. A későbbi javítások nem írják át ezt a mutatót. Az összevont kiadások összefoglalói a záró dátumnál szerepelnek. A hiányzó adat nem nulla, és nem igazolt késés.","muted"));
+}
+async function loadHistory(){
+ if(!token||historyBusy)return;historyBusy=true;const s=session(),b=$("history");$("historyRefresh").disabled=true;
+ b.replaceChildren(el("p","30 nap történeti adatainak lekérése…","muted"));
+ try{
+  const dates=Array.from({length:30},(_,i)=>shift(dayOf(),i-29)),dirs=await list(s,"reports"),known=new Set(dirs.filter(x=>x.type==="dir").map(x=>x.name)),all=[];
+  for(let i=0;i<dates.length;i+=3){
+   const batch=await Promise.all(dates.slice(i,i+3).map(async day=>{
+    if(!known.has(day))return historyRow(day,null,null,null,null);
+    try{
+     const p="reports/"+day,[st,original,pointer]=await Promise.all([raw(s,p+"/digest_v43/status.json"),raw(s,p+"/publication/manifest.json"),raw(s,p+"/publication_revisions/latest.json")]);
+     let latest=null,first=null;
+     if(pointer?.issue_date===day&&SHA.test(pointer.sha256||"")){const m=await raw(s,p+"/publication_revisions/"+pointer.sha256+"/manifest.json");if(m?.sha256===pointer.sha256&&m.issue_date===day&&m.edition_complete===true&&m.publication_allowed===true)latest=m;}
+     if(original)first=verified(original,await raw(s,p+"/editorial_delivery.json"),{day});
+     const validOriginal=original?.issue_date===day&&original?.edition_complete===true&&original?.publication_allowed===true?original:null;
+     return {...historyRow(day,st,validOriginal,latest,first),coverageDays:st?.coverage||{}};
+    }catch(e){return {...historyRow(day,null,null,null,null),error:"Lekérdezési hiba: "+e.message};}
+   }));if(s.g!==generation)return;all.push(...batch);
+   b.firstChild.textContent="Feldolgozva: "+all.length+" / 30 nap";
+  }
+  // An aggregated issue may contain a constituent day's coverage, but its news total is not a standalone daily count.
+  const cross=new Map();for(const row of all)for(const [day,c] of Object.entries(row.coverageDays||{})){const x=coverageOf({coverage:{[day]:c}},day);if(x!==null)cross.set(day,x);}
+  historyRows=all.map(row=>({...row,coverage:row.coverage??cross.get(row.day)??null}));renderHistory(historyRows);
+ }catch(e){if(s.g===generation)b.replaceChildren(el("p","Történeti adatok lekérése sikertelen: "+e.message,"bad"));}
+ finally{if(s.g===generation){historyBusy=false;$("historyRefresh").disabled=false;}}
+}
+
+$("auth").addEventListener("submit",async e=>{e.preventDefault();const key=$("token").value.trim();if(!key)return;logout();token=key;controller=new AbortController();const s=session();try{const repo=await s.api("");if(repo.full_name?.toLowerCase()!==REPO||repo.private!==true)throw Error("A privát repository nem igazolható.");await s.api("/contents/reports?ref=research-data");await s.api("/actions/runs?per_page=1");if(s.g!==generation)return;$("login").hidden=true;$("dashboard").hidden=false;$("disconnect").hidden=false;$("day").value=dayOf();await refresh(true);if(s.g===generation)loadHistory();if(s.g===generation)timer=setInterval(()=>{if($("auto").checked&&!document.hidden)refresh();},90000);}catch(e){if(s.g===generation){logout();error(e.message);}}});
 $("disconnect").onclick=logout;$("refresh").onclick=()=>refresh(true);$("today").onclick=()=>{$("day").value=dayOf();refresh();};$("day").onchange=()=>refresh();$("specialRefresh").onclick=()=>refresh(true);$("archiveRefresh").onclick=async()=>{if(!token||busy)return;const s=session();$("archiveRefresh").disabled=true;try{await archive(s);}catch(e){if(s.g===generation)error(e.message);}finally{$("archiveRefresh").disabled=false;}};
+$("historyRefresh").onclick=()=>loadHistory();
 $("theme").onclick=()=>{const r=document.documentElement;const dark=r.dataset.theme==="dark"||(!r.dataset.theme&&matchMedia("(prefers-color-scheme: dark)").matches);r.dataset.theme=dark?"light":"dark";};
 window.addEventListener("pagehide",logout);
