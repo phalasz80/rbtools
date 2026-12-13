@@ -14,8 +14,15 @@ function session(){const g=generation,key=token,signal=controller.signal;return 
  const r=await fetch("https://api.github.com/repos/"+REPO+path,{headers:{Authorization:"Bearer "+key,Accept:"application/vnd.github+json","X-GitHub-Api-Version":"2022-11-28"},signal,cache:"no-store",credentials:"omit",redirect:"error",referrerPolicy:"no-referrer"});
  if(g!==generation)throw Error("A kapcsolat megszűnt.");
  if(r.status===404&&missing)return null;
- if(r.status===401)throw Error("A GitHub-kulcs érvénytelen vagy lejárt.");
- if(r.status===403||r.status===429)throw Error("Nincs megfelelő jogosultság, vagy elérte a GitHub lekérdezési korlátját. HTTP "+r.status);
+ if(r.status===401)throw Error("A GitHub-kulcs érvénytelen vagy lejárt (HTTP 401).");
+ if(r.status===429||(r.status===403&&r.headers.get("x-ratelimit-remaining")==="0"))throw Error("A GitHub lekérdezési korlátja elfogyott.");
+ if(r.status===403||r.status===404){
+   const code=" (HTTP "+r.status+").";
+   if(path==="")throw Error("A privát daily-press-review tár nem érhető el"+code+" A token Resource owner mezője phalasz80 legyen, és a Repository access alatt külön jelöld ki a daily-press-review tárat. A GitHub privát tárnál a hiányzó hozzáférést 404-gyel is jelzi.");
+   if(path.startsWith("/actions/"))throw Error("A futási naplóhoz nincs hozzáférés"+code+" A token Repository permissions részében az Actions legyen Read-only.");
+   if(path.startsWith("/contents/"))throw Error("A kutatási archívum nem olvasható"+code+" A token Repository permissions részében a Contents legyen Read-only. Az archívum elérhetőségét is ellenőrizni kell.");
+   throw Error("A GitHub megtagadta a hozzáférést"+code);
+ }
  if(!r.ok)throw Error("GitHub API hiba: HTTP "+r.status);
  return r.json();
  }};}
@@ -112,7 +119,7 @@ async function refresh(full=false){
  finally{if(s.g===generation){busy=false;$("refresh").disabled=false;$("specialRefresh").disabled=false;}}
 }
 function logout(){generation++;if(controller)controller.abort();controller=null;token="";busy=false;specialLoaded=false;clearInterval(timer);$("token").value="";$("dashboard").hidden=true;$("login").hidden=false;$("disconnect").hidden=true;for(const k of ["daily","runs","special","archive"])$(k).replaceChildren();$("stamp").textContent="";error("");}
-$("auth").addEventListener("submit",async e=>{e.preventDefault();const key=$("token").value.trim();if(!key)return;logout();token=key;controller=new AbortController();const s=session();try{const repo=await s.api("");if(repo.full_name?.toLowerCase()!==REPO||repo.private!==true)throw Error("A privát repository nem igazolható.");await s.api("/actions/runs?per_page=1");if(s.g!==generation)return;$("login").hidden=true;$("dashboard").hidden=false;$("disconnect").hidden=false;$("day").value=dayOf();await refresh(true);if(s.g===generation)timer=setInterval(()=>{if($("auto").checked&&!document.hidden)refresh(true);},90000);}catch(e){if(s.g===generation){logout();error(e.message);}}});
+$("auth").addEventListener("submit",async e=>{e.preventDefault();const key=$("token").value.trim();if(!key)return;logout();token=key;controller=new AbortController();const s=session();try{const repo=await s.api("");if(repo.full_name?.toLowerCase()!==REPO||repo.private!==true)throw Error("A privát repository nem igazolható.");await s.api("/contents/reports?ref=research-data");await s.api("/actions/runs?per_page=1");if(s.g!==generation)return;$("login").hidden=true;$("dashboard").hidden=false;$("disconnect").hidden=false;$("day").value=dayOf();await refresh(true);if(s.g===generation)timer=setInterval(()=>{if($("auto").checked&&!document.hidden)refresh(true);},90000);}catch(e){if(s.g===generation){logout();error(e.message);}}});
 $("disconnect").onclick=logout;$("refresh").onclick=()=>refresh(true);$("today").onclick=()=>{$("day").value=dayOf();refresh();};$("day").onchange=()=>refresh();$("specialRefresh").onclick=()=>refresh(true);$("archiveRefresh").onclick=async()=>{if(!token||busy)return;const s=session();$("archiveRefresh").disabled=true;try{await archive(s);}catch(e){if(s.g===generation)error(e.message);}finally{$("archiveRefresh").disabled=false;}};
 $("theme").onclick=()=>{const r=document.documentElement;const dark=r.dataset.theme==="dark"||(!r.dataset.theme&&matchMedia("(prefers-color-scheme: dark)").matches);r.dataset.theme=dark?"light":"dark";};
 window.addEventListener("pagehide",logout);
