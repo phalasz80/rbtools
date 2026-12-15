@@ -126,15 +126,39 @@ function renderDaily(d){
  if(s.execution_origin?.GITHUB_RUN_ID&&/^\d+$/.test(s.execution_origin.GITHUB_RUN_ID))b.append(link("Az utolsó szerkesztési futás naplója","https://github.com/"+REPO+"/actions/runs/"+s.execution_origin.GITHUB_RUN_ID));
 }
 const stateName=(status,conclusion)=>status==="completed"?({success:["ok","Sikeres"],failure:["bad","Sikertelen"],cancelled:["warn","Megszakítva"],skipped:["","Kihagyva"],timed_out:["bad","Időtúllépés"]}[conclusion]||["warn",conclusion||status]):(["in_progress","queued","pending","waiting","requested"].includes(status)?["warn",({in_progress:"Fut",queued:"Várólistán",pending:"Függőben",waiting:"Várakozik",requested:"Kérve"}[status])]:["warn",status||"Ismeretlen"]);
+function duration(ms){if(!Number.isFinite(ms)||ms<0)return "–";const sec=Math.floor(ms/1000);return Math.floor(sec/3600)?Math.floor(sec/3600)+" ó "+Math.floor(sec%3600/60)+" p":Math.floor(sec/60)+" p "+sec%60+" mp";}
+function runTiming(run,jobs,now){
+ const created=Date.parse(run.created_at),starts=(jobs||[]).filter(j=>j.conclusion!=="skipped").map(j=>Date.parse(j.started_at)).filter(Number.isFinite);
+ const start=starts.length?Math.min(...starts):NaN;
+ const queued=["pending","queued","waiting","requested"].includes(run.status);
+ const queue=Number.isFinite(start)?start-created:queued?now-created:NaN;
+ const ends=(jobs||[]).filter(j=>j.conclusion!=="skipped").map(j=>Date.parse(j.completed_at)).filter(Number.isFinite);
+ const stop=run.status==="completed"&&ends.length?Math.max(...ends):run.status!=="completed"?now:NaN;
+ const elapsed=Number.isFinite(start)?stop-start:NaN;
+ const oldCollector=run.path?.split("@")[0]===".github/workflows/sajtoszemle.yml";
+ const stale=run.status!=="completed"&&((queued&&queue>30*60000)||(Number.isFinite(elapsed)&&elapsed>(oldCollector?14:30)*60000));
+ return {queue,elapsed,stale};
+}
 async function runs(s){
- const r=await s.api("/actions/runs?per_page=50");const rows=r.workflow_runs||[];
- const detail=rows.filter(x=>x.status!=="completed"||["failure","timed_out","startup_failure","action_required","stale"].includes(x.conclusion)).slice(0,8);
+ const statuses=["pending","queued","waiting","requested","in_progress"];
+ const [r,...activeLists]=await Promise.all([s.api("/actions/runs?per_page=50"),...statuses.map(status=>s.api("/actions/runs?status="+status+"&per_page=100").catch(()=>null))]);
+ const rows=r.workflow_runs||[],activeMap=new Map();
+ for(const x of [...rows,...activeLists.flatMap(d=>d?.workflow_runs||[])])if(x.status!=="completed")activeMap.set(x.id,x);
+ const active=[...activeMap.values()].sort((a,b)=>Date.parse(a.created_at)-Date.parse(b.created_at));
+ const detail=[...new Map([...active,...rows.filter(x=>["failure","timed_out","startup_failure","action_required","stale"].includes(x.conclusion)).slice(0,8)].map(x=>[x.id,x])).values()].slice(0,20);
  const jobs=await Promise.all(detail.map(async x=>{try{return [x.id,(await s.api("/actions/runs/"+x.id+"/jobs?per_page=20")).jobs||[]];}catch(e){return [x.id,null];}}));
  if(s.g!==generation)return;const lookup=new Map(jobs),b=$("runs");b.replaceChildren();renderFailures(rows,lookup);
- if(!rows.length)b.append(el("p","Nincs futás."));
- for(const x of rows.slice(0,15)){if(!Number.isSafeInteger(x.id))continue;const line=el("div",undefined,"line"),left=el("div"),[tone,label]=stateName(x.status,x.conclusion);
- left.append(el("b",x.name||x.display_title||"Futás"),el("span",when(x.created_at)+" · "+(x.head_sha||"").slice(0,7)+" · "+(x.head_branch||""),"muted"));
- const js=lookup.get(x.id);if(js===null)left.append(el("span","Lépésnapló nem elérhető.","muted"));else for(const j of js||[]){const steps=(j.steps||[]).filter(t=>t.conclusion==="failure"||t.status==="in_progress");for(const t of steps)left.append(el("span",j.name+" / "+t.name,t.conclusion==="failure"?"bad":"warn"));}
+ const waiting=active.filter(x=>statuses.slice(0,4).includes(x.status)).length,running=active.filter(x=>x.status==="in_progress").length,now=Date.now();
+ b.append(el("p","Várakozó: "+waiting+" · Folyamatban: "+running+" · Elakadásgyanús: "+active.filter(x=>runTiming(x,lookup.get(x.id),now).stale).length,"muted"));
+ if(activeLists.some(x=>x===null))b.append(el("p","A teljes végrehajtási sor nem igazolt; egy vagy több státuszlekérés sikertelen.","warn"));
+ if(!rows.length&&!active.length)b.append(el("p","Nincs futás."));
+ const display=[...new Map([...active,...rows.slice(0,15)].map(x=>[x.id,x])).values()];
+ for(const x of display){if(!Number.isSafeInteger(x.id))continue;const line=el("div",undefined,"line"),left=el("div"),[tone,label]=stateName(x.status,x.conclusion);
+ left.append(el("b",(x.run_number?"#"+x.run_number+" · ":"")+(x.name||x.display_title||"Futás")),el("span",when(x.created_at)+" · "+(x.head_sha||"").slice(0,7)+" · "+(x.head_branch||""),"muted"));
+ const js=lookup.get(x.id),timing=runTiming(x,js,now);
+ left.append(el("span","Sorban: "+duration(timing.queue)+" · Futás faliórája: "+duration(timing.elapsed),"muted"));
+ if(timing.stale)left.append(el("span","Elakadásgyanús: ellenőrizd a tényleges jobot; nem automatikus megszakítás.","warn"));
+ if(js===null)left.append(el("span","Lépésnapló nem elérhető.","muted"));else for(const j of js||[]){const steps=(j.steps||[]).filter(t=>t.conclusion==="failure"||t.status==="in_progress");for(const t of steps)left.append(el("span",j.name+" / "+t.name,t.conclusion==="failure"?"bad":"warn"));}
  const right=el("div");right.append(el("b",label,tone),document.createTextNode(" · "),link("Napló","https://github.com/"+REPO+"/actions/runs/"+x.id));line.append(left,right);b.append(line);}
 }
 async function specials(s){
