@@ -227,7 +227,7 @@ html,body{margin:0;min-height:100%;background:#f3f4f6;font-family:Inter,'Segoe U
       <button id="rbtools-bloggerConnect" class="primary">🔐 Kapcsolódás a Bloggerhez</button>
       <button id="rbtools-bloggerDisconnect" disabled>Kapcsolat bontása</button>
       <button id="rbtools-bloggerRefreshBlogs" disabled>↻ Blogok frissítése</button>
-      <span id="rbtools-bloggerStatus" class="status">Nincs Google-kapcsolat.</span>
+      <span id="rbtools-bloggerStatus" class="status" role="status" aria-live="polite">Nincs Google-kapcsolat.</span>
     </div>
 
     <div class="grid3">
@@ -1227,7 +1227,7 @@ A következő cikk rövid ajánlója.</pre>
 
     <h3>2. Mit láthatsz a Google belépésekor?</h3>
     <ul>
-      <li><strong>Normál eset:</strong> fiókválasztó, majd a Blogger-jogosultság engedélyezése. Ha a Google már megjegyezte a korábbi hozzájárulást, a folyamat rövidebb lehet, és nem feltétlenül kér minden alkalommal külön jóváhagyást.</li>
+      <li><strong>Normál eset:</strong> fiókválasztó, majd a Blogger-jogosultság engedélyezése. A fiókválasztót a program minden kézi kapcsolódáskor kéri. A korábban megadott engedélyt a Google nem feltétlenül kéri újra.</li>
       <li><strong>„Google hat diese App nicht überprüft” / az alkalmazás nincs ellenőrizve:</strong> ez tesztállapotú OAuth alkalmazásnál előfordulhat. Ha biztosan a RegionalBahn Tools nevű, általunk beállított alkalmazást látod, és a fiókod tesztfelhasználó, a Google által felkínált továbblépési lehetőséggel folytatható a bejelentkezés.</li>
       <li><strong>Nincs felugró ablak:</strong> ellenőrizd, hogy a böngésző nem tiltja-e a felugró ablakokat a <code>tools.regionalbahn.hu</code> oldalon, illetve nem blokkolja-e valamelyik reklám-, script- vagy követésvédelmi bővítmény a Google Identity Services betöltését. Frissítsd az oldalt, majd próbáld újra.</li>
       <li><strong>Firefox:</strong> a jelenlegi RBTools Google-belépése Firefox alatt is tesztelten működik. Ha mégis Google <em>unknownerror</em> oldal jelenik meg, először teljesen töltsd újra az RBToolst, majd próbáld újra. Ha továbbra is fennáll, ellenőrizd az oldalhoz tartozó követésvédelmet, popupengedélyt és blokkoló bővítményeket. Hasznos diagnosztika, ha ugyanazzal a fiókkal Chrome-ban is kipróbálod: ha ott működik, a Google Cloud konfiguráció nagy valószínűséggel rendben van, és böngészőoldali blokkolás marad a gyanúsított.</li>
@@ -2337,7 +2337,7 @@ A következő cikk rövid ajánlója.</pre>
 <script>
 (function(){
 "use strict";
-const RBTOOLS_VERSION="pages-v76";
+const RBTOOLS_VERSION="pages-v77";
 const LIVE_TIMELINE=window.RBTOOLS_LIVE_TIMELINE;
 const CORRECTOR=window.RBTOOLS_CORRECTOR;
 if(!LIVE_TIMELINE)throw Error("Az élő tudósítás modulja nem töltődött be.");
@@ -3689,29 +3689,35 @@ function bloggerRequestToken(){
   if(!clientId||!window.google?.accounts?.oauth2)return Promise.reject(Error("A Google OAuth még nem használható; ellenőrizd a Client ID-t és a kapcsolatot."));
   const generation=bloggerConnectionGeneration;
   let resolve,reject;const promise=new Promise((yes,no)=>{resolve=yes;reject=no;});
-  let timer;
+  let timer,client;
   const finish=(error,response)=>{
     if(bloggerRenewal?.promise!==promise)return;
     clearTimeout(timer);bloggerRenewal=null;
     if(error){reject(error);return;}
     if(generation!==bloggerConnectionGeneration||!response?.access_token){reject(Error("A Google-hozzáférés nem újult meg."));return;}
-    bloggerAccessToken=response.access_token;bloggerTokenExpiresAt=Date.now()+(Number(response.expires_in)||3600)*1000;
+    bloggerTokenClient=client;bloggerAccessToken=response.access_token;bloggerTokenExpiresAt=Date.now()+(Number(response.expires_in)||3600)*1000;
     bloggerSetUi();resolve();
   };
   bloggerRenewal={promise,cancel:()=>finish(Error("A hozzáférés megújítása megszakadt."))};
   timer=setTimeout(()=>finish(Error("A Google engedélykérése nem zárult le. Próbáld újra.")),180000);
   try{
-    bloggerTokenClient=google.accounts.oauth2.initTokenClient({client_id:clientId,scope:BLOGGER_SCOPE,
-      callback:response=>finish(response.error?Error("OAuth hiba: "+response.error):null,response),
-      error_callback:e=>finish(Error("Google OAuth ablak: "+(e?.type||"ismeretlen hiba")))});
-    bloggerTokenClient.requestAccessToken({prompt:""});
+    client=google.accounts.oauth2.initTokenClient({client_id:clientId,scope:BLOGGER_SCOPE,
+      callback:response=>finish(response?.error?Error("OAuth hiba: "+response.error+(response.error_description?" – "+response.error_description:"")):null,response),
+      error_callback:e=>{
+        const type=e?.type||"unknown";
+        const detail={popup_closed:"A Google-ablak bezárult, mielőtt megérkezett volna az engedély. Kattints újra a Kapcsolódás gombra.",popup_failed_to_open:"A Google-ablak nem nyílt meg. Engedélyezd a felugró ablakokat ezen az oldalon, majd próbáld újra."}[type]||"A Google nem fejezte be az engedélykérést. Próbáld újra.";
+        finish(Error(detail+" ("+type+")"));
+      }});
+    // Explicit, user-initiated connection or renewal: never skip the account chooser.
+    client.requestAccessToken({prompt:"select_account"});
   }catch(e){finish(e);}
   return promise;
 }
 async function bloggerConnect(){
+  if(bloggerRenewal)return; // Avoid opening or handling the same OAuth request twice.
   const selected=rbGet("bloggerBlogSelect").value;
   bloggerStatus("Google engedélykérés megnyitása…");
-  try{await bloggerRequestToken();await bloggerLoadBlogs(selected);}
+  try{await bloggerRequestToken();bloggerStatus("Google-hozzáférés megérkezett; blogok lekérése…");await bloggerLoadBlogs(selected);}
   catch(e){bloggerStatus("Blogger-kapcsolati hiba: "+e.message);}
 }
 async function bloggerEnsureSaveAccess(blogId){
