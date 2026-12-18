@@ -394,6 +394,7 @@ További szöveg..."></textarea>
       <button id="rbtools-adminFmtItalic" type="button" title="Dőlt (Ctrl+I)" aria-keyshortcuts="Control+I Meta+I"><em>I</em></button>
       <button id="rbtools-adminFmtUnderline" type="button" title="Aláhúzott (Ctrl+U)" aria-keyshortcuts="Control+U Meta+U"><u>U</u></button>
       <button id="rbtools-adminFmtStrike" type="button" title="Áthúzott"><s>S</s></button>
+      <button id="rbtools-adminFmtNbsp" type="button" title="Nem törhető szóköz beszúrása (&amp;nbsp;)" aria-label="Nem törhető szóköz beszúrása">&amp;nbsp;</button>
       <button id="rbtools-adminFmtLink" type="button" title="Kijelölt szöveghez hivatkozás hozzáadása vagy meglévő link szerkesztése (Ctrl+K)">🔗 Link</button>
       <button id="rbtools-adminFmtAbbr" type="button" title="A kijelölt rövidítés teljes feloldása (abbr title)">ABBR</button>
       <button id="rbtools-adminFmtUnlink" type="button" title="Link eltávolítása">⛓ Link törlése</button>
@@ -1414,7 +1415,7 @@ A következő cikk rövid ajánlója.</pre>
     <p>Az emoji tényleges kinézete operációs rendszerenként és böngészőnként eltérhet. A Bloggerbe a Unicode-karakter kerül, nem az RBToolsban látott konkrét grafikai rajz.</p>
 
     <h4>18.6. HTML-entitások, különösen az &amp;nbsp;</h4>
-    <p>A <strong>HTML-entitások</strong> gombsor több gyakori kódot kínál:</p>
+    <p>A nem törhető szóköz közvetlenül a WYSIWYG formázósávjának <strong>&amp;nbsp;</strong> gombjával is beszúrható. A <strong>HTML-entitások</strong> gombsor több gyakori kódot kínál:</p>
     <ul>
       <li><code>&amp;nbsp;</code></li>
       <li><code>&amp;ndash;</code></li>
@@ -2337,7 +2338,7 @@ A következő cikk rövid ajánlója.</pre>
 <script>
 (function(){
 "use strict";
-const RBTOOLS_VERSION="pages-v77";
+const RBTOOLS_VERSION="pages-v78";
 const LIVE_TIMELINE=window.RBTOOLS_LIVE_TIMELINE;
 const CORRECTOR=window.RBTOOLS_CORRECTOR;
 if(!LIVE_TIMELINE)throw Error("Az élő tudósítás modulja nem töltődött be.");
@@ -6571,11 +6572,12 @@ rbGet("adminAddIframe").addEventListener("click",()=>{rbGet("adminIframeInput").
 rbGet("adminInsertIframe").addEventListener("click",adminInsertIframeFromInput);
 rbGet("adminClearIframeInput").addEventListener("click",()=>{rbGet("adminIframeInput").value="";rbGet("adminIframeInput").focus();});
 rbGet("adminAddRule").addEventListener("click",()=>{adminBlocks.push({id:adminUid("b"),type:"hr"});adminRenderCanvas();adminGenerateHtml();});
-for(const id of ["adminFmtBold","adminFmtItalic","adminFmtUnderline","adminFmtStrike","adminFmtLink","adminFmtAbbr","adminFmtUnlink","adminFmtSup","adminFmtSub","adminFmtBox","adminFmtUl","adminFmtOl","adminFmtIndent","adminFmtOutdent","adminAlignLeft","adminAlignCenter","adminAlignRight","adminAlignJustify"])rbGet(id).addEventListener("mousedown",e=>{adminRememberRange();e.preventDefault();});
+for(const id of ["adminFmtBold","adminFmtItalic","adminFmtUnderline","adminFmtStrike","adminFmtNbsp","adminFmtLink","adminFmtAbbr","adminFmtUnlink","adminFmtSup","adminFmtSub","adminFmtBox","adminFmtUl","adminFmtOl","adminFmtIndent","adminFmtOutdent","adminAlignLeft","adminAlignCenter","adminAlignRight","adminAlignJustify"])rbGet(id).addEventListener("mousedown",e=>{adminRememberRange();e.preventDefault();});
 rbGet("adminFmtBold").addEventListener("click",()=>adminExec("bold",null,true));
 rbGet("adminFmtItalic").addEventListener("click",()=>adminExec("italic",null,true));
 rbGet("adminFmtUnderline").addEventListener("click",()=>adminExec("underline",null,true));
 rbGet("adminFmtStrike").addEventListener("click",()=>adminExec("strikeThrough",null,true));
+rbGet("adminFmtNbsp").addEventListener("click",()=>adminInsertEntity("&nbsp;"));
 rbGet("adminFmtLink").addEventListener("click",()=>adminLink(true));
 rbGet("adminFmtAbbr").addEventListener("click",()=>adminAbbr(true));
 rbGet("adminImageUrlFull").addEventListener("input",adminRefreshImageUrlAuto);

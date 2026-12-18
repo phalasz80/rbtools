@@ -6,10 +6,17 @@ assert.match(fn("adminGenerateHtml"),/adminUpdateArticleStats\(\)/);
 assert.match(src,/id="rbtools-adminArticleStats"/);
 assert.ok(src.indexOf('id="rbtools-adminCanvas"')<src.indexOf('id="rbtools-adminArticleStats"'));
 assert.match(fn("adminImportBoxGroup"),/recovered.map\(part=>"<div>"\+part\+"<\/div>"\)/);
+const toolbar=src.match(/<div class="admin-formatbar"[\s\S]*?<\/div>/)?.[0];
+assert.ok(toolbar);
+assert.match(toolbar,/id="rbtools-adminFmtBold"[\s\S]*id="rbtools-adminFmtItalic"[\s\S]*id="rbtools-adminFmtUnderline"[\s\S]*id="rbtools-adminFmtStrike"[\s\S]*id="rbtools-adminFmtNbsp"[\s\S]*>&amp;nbsp;<\/button>[\s\S]*id="rbtools-adminFmtLink"/);
+assert.match(src,/\["adminFmtBold"[^\n]*"adminFmtNbsp"[^\n]*\.addEventListener\("mousedown"/);
+const nbspClick=src.split("\n").find(x=>x.startsWith('rbGet("adminFmtNbsp").addEventListener("click"'));
+assert.equal(nbspClick,'rbGet("adminFmtNbsp").addEventListener("click",()=>adminInsertEntity("&nbsp;"));');
+assert.match(src,/\["&nbsp;","nem törhető szóköz"\]/);
 const candidates=["google-chrome","chromium","chromium-browser","google-chrome-stable"];
 const browser=candidates.find(bin=>cp.spawnSync(bin,["--version"],{encoding:"utf8"}).status===0);
 assert.ok(browser,"Chromium-family browser needed");
-const funcs=["esc","inlineMd","rbCleanGeneratedHtml","adminEntityToken","adminNormalizeInlineHtml","adminBoxBodyParts","adminBoxHtml","adminStatsParagraphs","adminArticleStats","adminUpdateArticleStats","adminTrackEditable","adminExec","adminAlignFromNode","adminIsGrayNode","adminBoxTitleNode","adminRecoverBoxFragments","adminImportBoxGroup"].map(fn).join("\n");
+const funcs=["esc","inlineMd","rbCleanGeneratedHtml","adminEntityToken","adminNormalizeInlineHtml","adminDecodeEntity","adminInsertNodeAtSelection","adminInsertEntity","adminBoxBodyParts","adminBoxHtml","adminStatsParagraphs","adminArticleStats","adminUpdateArticleStats","adminTrackEditable","adminExec","adminAlignFromNode","adminIsGrayNode","adminBoxTitleNode","adminRecoverBoxFragments","adminImportBoxGroup"].map(fn).join("\n");
 const cases=[
 'const check=(condition,message)=>{if(!condition)throw Error(message);};',
 'const link="<a href=\\"https://example.test/a?x=1&amp;y=2\\" target=\\"_blank\\" rel=\\"noopener\\">Mobilitási Témacsoport</a>";',
@@ -43,6 +50,14 @@ const cases=[
 ' check(event.defaultPrevented&&el.querySelector(selector)?.textContent==="Próba","shortcut "+key+": "+el.innerHTML);',
 '}',
 'const other=new KeyboardEvent("keydown",{key:"b",ctrlKey:true,shiftKey:true,bubbles:true,cancelable:true});el.dispatchEvent(other);check(!other.defaultPrevented,"unrelated shortcut captured");',
+'const nb=document.createElement("button");nodes.adminFmtNbsp=nb;document.body.appendChild(nb);',
+nbspClick,
+'el.innerHTML="10 km";el.focus();adminActiveEditable=el;const rangeNb=document.createRange();rangeNb.setStart(el.firstChild,2);rangeNb.setEnd(el.firstChild,3);window.getSelection().removeAllRanges();window.getSelection().addRange(rangeNb);adminRememberRange();nb.click();',
+'check(el.querySelector(".rb-special-entity.rb-entity-nbsp")?.textContent==="\\u00a0","nbsp visual marker");',
+'check(adminNormalizeInlineHtml(el.innerHTML)==="10&nbsp;km","nbsp Blogger conversion: "+adminNormalizeInlineHtml(el.innerHTML));',
+'check(window.getSelection().isCollapsed&&window.getSelection().getRangeAt(0).startOffset===2,"caret after inserted marker");',
+'el.textContent="25kV";el.focus();const caret=document.createRange();caret.setStart(el.firstChild,2);caret.collapse(true);window.getSelection().removeAllRanges();window.getSelection().addRange(caret);adminRememberRange();nb.click();',
+'check(adminNormalizeInlineHtml(el.innerHTML)==="25&nbsp;kV","nbsp caret insertion");',
 'document.body.textContent="EDITOR_DOM_PASS";'
 ].join("\n");
 const prelude=[
