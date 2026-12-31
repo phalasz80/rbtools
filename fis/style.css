@@ -147,3 +147,18 @@ a.outline{text-decoration:none}.stage:fullscreen,.popout .stage{background:#000;
 .fis-tfl .fis-city-when b{font-weight:400}
 .fis-tfl .fis-city-list{padding:.5cqw 0 1.5cqw}
 .fis-tube .fis-tube-list{padding:1.2cqw 0}
+.matrix-options{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px;background:#1a222e;border:1px solid #364153;border-radius:6px;padding:10px}
+.matrix-options label{display:flex;flex-direction:column;gap:4px;flex:1;min-width:100px}
+.matrix-options select{padding:7px}
+.popout .matrix-options{display:none!important}
+.fis-display.layout-matrix{background:#121412;border:9px solid #1e211f;border-radius:3px;box-shadow:inset 0 0 0 2px #434944,0 12px 30px #000b}
+.fis-display.layout-matrix::after{display:none}
+.matrix-hardware{display:flex;align-items:stretch;gap:3px;padding:3px;background:#292d2a}
+.matrix-panel{flex:1;min-width:0;background:#090b08;border:3px solid #101311;display:flex;align-items:center}
+.matrix-canvas{display:block;width:100%;height:auto;image-rendering:pixelated;object-fit:contain}
+.matrix-accessory{display:flex;flex-direction:column;justify-content:center;align-items:center;gap:5px;padding:6px;background:#131614;min-width:13%;max-width:22%;text-align:center}
+.matrix-accessory .board-clock{color:#ffcb54;font-family:FISLED,monospace;font-size:clamp(11px,3.2cqw,35px)}
+.matrix-accessory .fis-operator-name{border:none;padding:0;max-width:100%}
+.matrix-accessory .fis-analog-clock{width:clamp(30px,10cqw,100px)}
+.fis-daisy-i.layout-matrix{border-color:#303430}
+.fis-daisy-i .matrix-hardware{gap:5px}
