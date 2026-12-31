@@ -188,3 +188,41 @@ a.outline{text-decoration:none}.stage:fullscreen,.popout .stage{background:#000;
 .nti-accessory .board-clock,.stage:fullscreen .nti-accessory .board-clock,.stage.kiosk .nti-accessory .board-clock,.popout .nti-accessory .board-clock{font:400 clamp(13px,3.8cqw,42px)/1 FISLED,monospace;color:#ffc04d}
 .nti-accessory .fis-analog-clock{width:clamp(36px,7cqw,78px)}
 @media(prefers-reduced-motion:reduce){.nti-scroll-text.nti-scrolling{animation:none;white-space:normal}}
+
+/* Independently hinged character drums and interchangeable full-word leaves. */
+.fis-display.flip .fis-flap-grid .service>div{background:#0b0d0e!important;border:0;box-shadow:none;padding:0!important;display:flex;align-items:stretch;gap:2px;overflow:hidden}
+.fis-display.flip .fis-flap-grid .service>div::before,.fis-display.flip .fis-flap-grid .service>div::after{display:none}
+.flap-module{display:inline-flex;position:relative;align-items:center;justify-content:center;min-width:0;flex:1;background:#0a0b0b;border:1px solid #444742;border-radius:2px;overflow:hidden;perspective:150px;box-shadow:0 1px 2px #000;white-space:nowrap}
+.flap-module .flap-face{width:100%;padding:.28em .14em;display:block;text-align:center;background:linear-gradient(#292b28 0%,#1d1f1d 49%,#131513 50%,#292b28 100%);overflow:hidden;line-height:1.28;transform-origin:50% 50%}
+.flap-module::after{position:absolute;content:'';height:1px;background:#060806;left:0;right:0;top:50%;pointer-events:none}
+.flap-module::before{content:'';position:absolute;left:0;right:0;top:calc(50% - 1px);height:3px;border-left:1px solid #91918a;border-right:1px solid #91918a;z-index:2;pointer-events:none}
+.flap-digit{flex:1 1 0;min-width:0}
+.flap-separator{flex:0 0 .22em;align-self:center;text-align:center;font-size:.8em;color:inherit}
+.flap-train-modules{display:flex;gap:2px;flex:1;min-width:0}
+.flap-train-modules>.flap-module:first-child{flex:1.9}
+.fis-solari .flap-module .flap-face{background:linear-gradient(#29333d 0%,#1e262e 49%,#10171d 50%,#29333d 100%)}
+.flap-face.flap-turn{animation:physical-flip .32s ease-in-out}
+@keyframes physical-flip{0%{transform:rotateX(0)}44%{transform:rotateX(-88deg);filter:brightness(.5)}45%{transform:rotateX(88deg)}100%{transform:rotateX(0)}}
+@media(prefers-reduced-motion:reduce){.flap-face.flap-turn{animation:none}}
+.fis-tfl,.fis-tube{border:6px solid #3a3b39;border-radius:4px;background:#0a0c0b}
+.fis-tfl::after,.fis-tube::after{display:none}
+.countdown-panel,.veid-panel{padding:.8cqw 1.5cqw;background:#080b09;color:#ffb645}
+.countdown-row,.veid-row{display:grid;align-items:center;grid-template-columns:13% minmax(0,1fr) 24%;gap:1cqw;font-size:clamp(11px,3.55cqw,42px);line-height:1.22;min-height:5.7cqw;font-weight:400}
+.veid-row{grid-template-columns:6% minmax(0,1fr) 24%;text-transform:uppercase}
+.countdown-row>span,.veid-row>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.countdown-row>span:last-child,.veid-row>span:last-child{text-align:right}
+.veid-row .fis-via{font-size:.55em;display:inline;margin-left:.5em}
+.countdown-message{padding:.5em 0;overflow-wrap:anywhere;font-size:clamp(10px,2.4cqw,24px)}
+.physical-accessory{display:flex;align-items:center;justify-content:center;gap:1cqw;padding:.5cqw;background:#181b1a;color:#ffbf55}
+.physical-accessory .board-clock{font:400 clamp(12px,2.8cqw,32px)/1 FISLED,monospace}
+.physical-accessory .fis-analog-clock{width:clamp(35px,8cqw,80px)}
+.fis-oebb.view-arrivals{--bg:#146548!important;--header:#124f3d!important;--stripe:#17563e!important;--border:#5d8b75!important}
+.sbb-perron{padding:1.8cqw 2.8cqw;color:white;background:#123d80}
+.sbb-perron-top{display:flex;align-items:center;gap:2cqw;font-size:clamp(14px,3.8cqw,43px);font-weight:bold}
+.sbb-perron-service{background:#fff;color:#123d80;padding:.1em .3em}
+.sbb-perron-track{margin-left:auto;background:#fff;color:#123d80;padding:.12em .35em}
+.sbb-perron-dest{font-size:clamp(20px,7cqw,76px);margin:.2em 0;line-height:1.12;font-weight:bold;overflow-wrap:anywhere}
+.sbb-perron-via{font-size:clamp(10px,2.4cqw,25px)}
+.sbb-perron-status{background:#f1dd68;color:#17233c;font-size:clamp(10px,2.3cqw,25px);padding:.25em .5em;margin-top:.4em}
+.fis-sbb .physical-accessory{background:#11336a;color:white}
+.fis-sbb .physical-accessory .board-clock{font-family:FISLCD,Arial,sans-serif}

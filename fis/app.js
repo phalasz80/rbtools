@@ -65,7 +65,40 @@ function normalize(t){const time=v=>minutes(v)!==null?String(v).slice(0,5):'';re
 function listFor(view,platform,mode,filter=state.modeFilter){let c=currentTime(), rel=(m)=>{if(m===null)return null;let x=m-c;if(x<-720)x+=1440;if(x>720)x-=1440;return x};let out=[];for(let t of state.trips){if(Array.isArray(filter)&&!filter.includes(t.mode))continue;if(view==='platform'&&t.platform!==platform)continue;for(let d of view==='platform'?(mode==='both'?['arrivals','departures']:[mode]):[view]){let time=d==='arrivals'?t.arrival:t.departure,m=minutes(time);if(m===null)continue;let delta=rel(m+(t.delay||0));if(delta!==null&&delta>=-2)out.push({...t,d,time,delta})}}return out.sort((a,b)=>a.delta-b.delta)}
 let audioCtx;
 function clack(){if(!state.sound)return;try{audioCtx||=new (window.AudioContext||window.webkitAudioContext)();let len=audioCtx.sampleRate*.024,b=audioCtx.createBuffer(1,len,audioCtx.sampleRate),d=b.getChannelData(0);for(let i=0;i<len;i++)d[i]=(Math.random()*2-1)*Math.exp(-i/300)*.15;let src=audioCtx.createBufferSource(),g=audioCtx.createGain();g.gain.value=.8;src.buffer=b;src.connect(g).connect(audioCtx.destination);src.start()}catch{}}
-function rollFlaps(){let cells=[...$('board').querySelectorAll('.service>div')];let targets=cells.map(c=>c.innerHTML);if(!state.animation||!$('board').classList.contains('flip')){previousCells=targets;return}cells.forEach((c,i)=>{if(previousCells[i]===targets[i])return;let target=targets[i],text=c.textContent,old=previousCells[i];let span=document.createElement('span');span.className='flap-content spinning';span.textContent=text; c.replaceChildren(span);let cycles=8+Math.floor(Math.random()*9);let n=0;let interval=setInterval(()=>{if(!span.isConnected){clearInterval(interval);return}n++;if(n>=cycles){clearInterval(interval);c.innerHTML=target;return}let bank='ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 ';span.textContent=text.replace(/[^\s]/g,(ch,j)=>j<n?ch:bank[Math.floor(Math.random()*bank.length)]);if(i%6===0&&n<4)clack()},165+Math.random()*90)});previousCells=targets}
+function flapModule(text,bank='label',extra=''){
+ const val=String(text??'');return '<span class="flap-module '+extra+'" data-flap-bank="'+bank+'" data-flap-value="'+esc(val)+'"><span class="flap-face">'+esc(val||' ')+'</span></span>';
+}
+function flapNumbers(value){
+ return [...String(value??'')].map(ch=>/[0-9]/.test(ch)?flapModule(ch,'digit','flap-digit'):ch===':'?'<span class="flap-separator">:</span>':flapModule(ch,'label','flap-digit')).join('');
+}
+function flapSteps(old,target,bank,choices=[]){
+ if(bank==='digit'){
+  const from=/^[0-9]$/.test(old??'')?Number(old):((Number(target)+3)%10),to=Number(target),n=(to-from+10)%10;
+  return Array.from({length:n},(_,i)=>String((from+i+1)%10));
+ }
+ const options=[...new Set(choices.filter(x=>x&&x!==target&&x!==old))];
+ return [...options.slice(0,4),target];
+}
+function rollFlaps(){
+ const modules=[...$('board').querySelectorAll('[data-flap-bank]')],targets=modules.map(m=>m.dataset.flapValue);
+ const old=previousCells;previousCells=targets;
+ if(!state.animation||!$('board').classList.contains('flip')||globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches)return;
+ modules.forEach((module,i)=>{
+  const target=targets[i];if(old[i]===target)return;
+  const bank=module.dataset.flapBank,face=module.querySelector('.flap-face');
+  if(!face)return;
+  const cell=module.closest('.service>div'),choices=bank==='digit'?[]:[...$('board').querySelectorAll('.'+cell.classList[0]+' [data-flap-bank="label"]')].map(el=>el.dataset.flapValue);
+  const steps=flapSteps(old[i],target,bank,choices);
+  if(!steps.length)return;
+  face.textContent=old[i]??(bank==='digit'?String((Number(target)+3)%10):' ');
+  let step=0;
+  const tick=()=>{if(!face.isConnected)return;face.classList.remove('flap-turn');void face.offsetWidth;face.classList.add('flap-turn');
+   setTimeout(()=>{if(!face.isConnected)return;face.textContent=steps[step]||' ';if(i%5===0)clack();},140);
+   setTimeout(()=>{if(!face.isConnected)return;face.classList.remove('flap-turn');step++;if(step<steps.length)tick();else face.textContent=target||' ';},320);
+  };
+  setTimeout(tick,(i%7)*42);
+ });
+}
 /* Each family models its own information hierarchy, not just its palette.
    These are original simulated display designs, not operator artwork. */
 const displayProfiles={
@@ -201,7 +234,7 @@ function activateNtiScroll(board){for(const x of board.querySelectorAll('.nti-sc
 function render(force=false){
  const cfg={...state,...Object.fromEntries(Object.entries(popConfig).filter(([k,v])=>k==='modeFilter'||v))};
  const L=labels[cfg.lang]||labels.de,W=boardWords[cfg.lang]||boardWords.de,theme=themes[cfg.theme]||themes.pragotron,P=displayProfiles[cfg.theme]||displayProfiles.pragotron;
- const rows=listFor(cfg.view,cfg.platform,cfg.platformMode,cfg.modeFilter).filter(t=>P.layout!=='matrix'||(t.delta>=0&&(cfg.theme!=='daisy-i'||t.mode==='metro'))),time=fmt(currentTime()),limit=Math.max(1,Math.min(40,+state.rows||8)),shown=rows.slice(0,limit);
+ const rows=listFor(cfg.view,cfg.platform,cfg.platformMode,cfg.modeFilter).filter(t=>(P.layout!=='matrix'||(t.delta>=0&&(cfg.theme!=='daisy-i'||t.mode==='metro')))&&(cfg.theme!=='tube'||t.mode==='metro')&&(cfg.theme!=='tfl'||t.mode==='bus')),time=fmt(currentTime()),limit=Math.max(1,Math.min(40,+state.rows||8)),shown=rows.slice(0,limit);
  const title=cfg.view==='arrivals'?L[1]:cfg.view==='platform'?W[6]+' '+cfg.platform:L[0],urban=P.layout==='city'||P.layout==='tube'||P.layout==='matrix';
  const signature=JSON.stringify([cfg.theme,cfg.lang,title,cfg.station,shown.map(({delta,...t})=>urban?{...t,delta:Math.max(0,Math.ceil(delta))}:t),state.announcement,state.source,limit,cfg.view,cfg.platformMode,cfg.clockType,cfg.showOperator,cfg.operatorLogos?.[cfg.theme],cfg.matrixWidth,cfg.matrixHeight,cfg.matrixRows,cfg.matrixMessage,cfg.matrixColor]);
  const b=$('board');if(!force&&signature===lastSignature){refreshBoardClock(b,time);if(matrixFrame&&P.layout==='matrix')matrixFrame.rows=shown;return}
@@ -217,6 +250,7 @@ function render(force=false){
  const point=t=>t.platform?'<span class="fis-point">'+esc(t.platform)+'</span>':'';
  const timeAt=t=>'<span class="fis-scheduled">'+esc(t.time)+'</span>'+(status(t)?'<span class="fis-status'+statusClass(t)+'">'+esc(status(t))+'</span>':'');
  const clock=(P.layout==='mechanical'||cfg.clockType==='analog')?analogClock():'<span class="board-clock">'+time+'</span>';
+ const accessory=(seconds=false)=>'<div class="physical-accessory">'+(cfg.showOperator&&cfg.operatorLogos?.[cfg.theme]?displayOperator(cfg):'')+(cfg.clockType==='analog'?clock:seconds?'<span class="board-clock nti-clock">'+ntiClockTime()+'</span>':clock)+'</div>';
  const head=(label=title)=>'<div class="fis-head"><div class="fis-heading"><strong>'+esc(label)+'</strong><span>'+esc(cfg.station)+'</span></div><div class="fis-head-right">'+displayOperator(cfg)+clock+'</div></div>';
  const foot='<div class="fis-foot"><span>'+esc(state.announcement||'')+'</span><small>'+esc(state.source)+'</small></div>';
  const empty='<div class="empty">'+esc(L[10])+'</div>';
@@ -228,17 +262,21 @@ function render(force=false){
  let html='';
  if(P.layout==='mechanical'){
    const order=cfg.theme==='solari'?['time','train','destination','via','status','track']:['train','destination','via','time','track','status'];
-   const data={...railFields,via:t=>esc(t.via||''),destination:t=>dest(t)+mixed(t),train:t=>train(t)};
+   const data={...railFields,time:t=>flapNumbers(t.time),track:t=>flapNumbers(t.platform||'—'),status:t=>flapModule(status(t)),via:t=>flapModule(t.via||''),destination:t=>flapModule((t.d==='arrivals'?t.origin:t.destination)||'—')+mixed(t),train:t=>'<span class="flap-train-modules">'+flapModule(t.type||'')+flapNumbers(t.number||'')+'</span>'};
    const captions={...fieldLabels,via:L[6]};
    const style=' style="--flap-cols:'+order.map(k=>({time:'.9fr',train:'1.15fr',destination:'minmax(0,3fr)',via:'minmax(0,1.8fr)',track:'.65fr',status:'.9fr'}[k])).join(' ')+'"';
    html=head()+'<div class="fis-flap-grid"'+style+'><div class="columns fis-flap-row">'+order.map(k=>'<div>'+esc(captions[k])+'</div>').join('')+'</div>'+(shown.length?shown.map(t=>'<div class="service fis-flap-row">'+order.map(k=>'<div class="flap-'+k+'">'+data[k](t)+'</div>').join('')+'</div>').join(''):empty)+'</div>'+foot;
  }else if(P.layout==='matrix'){
    const spec=matrixSpec(cfg,shown);html='<div class="matrix-hardware"><div class="matrix-panel"><canvas class="matrix-canvas" id="matrix-canvas" width="'+spec.w*4+'" height="'+spec.h*4+'" aria-label="'+esc(shown.map(t=>[t.type,t.number,t.d==='arrivals'?t.origin:t.destination,t.time].join(' ')).join('; ')||L[10])+'"></canvas></div><div class="matrix-accessory">'+displayOperator(cfg)+clock+'</div></div>';
    matrixFrame={cfg,spec,rows:shown,L,W};
+ }else if(cfg.theme==='tfl'){
+   const buses=shown.slice(0,4);
+   html='<div class="countdown-panel">'+(buses.length?buses.map(t=>'<div class="countdown-row"><span>'+name(t)+'</span><span>'+dest(t)+'</span><span>'+countdown(t)+'</span></div>').join(''):empty)+(state.announcement?'<div class="countdown-message">'+esc(state.announcement)+'</div>':'')+'</div>'+accessory();
  }else if(P.layout==='city'){
    html=head(cfg.view==='platform'?title:cfg.theme==='tfl'&&cfg.lang==='en'?'Next departures':cfg.view==='arrivals'?L[1]:L[0])+'<div class="fis-city-list">'+(shown.length?shown.map(t=>'<div class="fis-city-row'+(cancel(t)?' is-cancelled':'')+'"><div class="fis-city-line '+esc(t.mode)+'">'+modeIcon(t.mode,cfg.theme,[t.type,t.number].join(' '))+'<b>'+name(t)+'</b></div><div class="fis-city-dest">'+dest(t)+detail(t)+mixed(t)+'</div><div class="fis-city-when">'+(point(t)&&cfg.view!=='platform'?point(t):'')+'<b>'+countdown(t)+'</b></div></div>').join(''):empty)+'</div>'+foot;
  }else if(P.layout==='tube'){
-   html=head()+'<div class="fis-tube-list">'+(shown.length?shown.map((t,i)=>'<div class="fis-tube-row"><span>'+String(i+1)+'</span><span>'+modeIcon(t.mode,cfg.theme,[t.type,t.number].join(' '))+'</span><div>'+dest(t)+detail(t)+'</div><span>'+countdown(t)+'</span></div>').join(''):empty)+'</div>'+foot;
+   const metro=shown.slice(0,3),lines=new Set(metro.map(t=>t.type+' '+t.number));for(const t of shown.slice(3))if(!lines.has(t.type+' '+t.number)){metro.push(t);break}
+   html='<div class="veid-panel">'+(metro.length?metro.map((t,i)=>'<div class="veid-row"><span>'+String(i+1)+'</span><span>'+dest(t)+detail(t)+'</span><span>'+countdown(t)+'</span></div>').join(''):empty)+(state.announcement?'<div class="countdown-message">'+esc(state.announcement)+'</div>':'')+'</div>'+accessory(true);
  }else if(P.layout==='british'){
    const britStatus=t=>esc(cancel(t)?L[11]:t.delay===null?'—':t.delay===0?L[12]:expected(t));
    const britRow=t=>'<div class="fis-british-row"><div class="fis-british-time">'+esc(t.time)+'</div><div><div class="fis-british-dest">'+modeIcon(t.mode,cfg.theme,[t.type,t.number].join(' '))+' '+dest(t)+'</div>'+detail(t)+mixed(t)+'</div><div class="fis-british-platform">'+point(t)+'</div><div class="fis-british-status">'+britStatus(t)+'</div></div>';
@@ -253,6 +291,9 @@ function render(force=false){
 
    }else html=head()+britLabels+'<div class="fis-british-list">'+(shown.length?shown.map(britRow).join(''):empty)+'</div>'+foot;
 
+ }else if(cfg.theme==='sbb'&&cfg.view==='platform'){
+   const t=shown[0];
+   html='<div class="sbb-perron">'+(t?'<div class="sbb-perron-top"><span class="sbb-perron-service">'+name(t)+'</span><span class="sbb-perron-time">'+esc(t.time.replace(':','.'))+'</span><span class="sbb-perron-track">'+esc(cfg.platform)+'</span></div><div class="sbb-perron-dest">'+dest(t)+'</div><div class="sbb-perron-via">'+esc(t.callingPoints||t.via||'')+'</div>'+(status(t)?'<div class="sbb-perron-status">'+esc(status(t))+'</div>':''):empty)+(state.announcement?'<div class="sbb-perron-status">'+esc(state.announcement)+'</div>':'')+'</div>'+accessory();
  }else{
    html=head()+((cfg.view==='platform'&&shown.length)?platformHero(shown[0])+(shown.length>1?'<div class="fis-following">'+esc(W[5])+'</div>'+railList(shown.slice(1),P.order):''):railList(shown,P.order))+foot;
  }
