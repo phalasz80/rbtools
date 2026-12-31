@@ -162,3 +162,29 @@ a.outline{text-decoration:none}.stage:fullscreen,.popout .stage{background:#000;
 .matrix-accessory .fis-analog-clock{width:clamp(30px,10cqw,100px)}
 .fis-daisy-i.layout-matrix{border-color:#303430}
 .fis-daisy-i .matrix-hardware{gap:5px}
+
+/* High-contrast filled symbols, local letter badges; same geometry rasterized on LED. */
+.fis-mode{width:1.13em;height:1.13em;vertical-align:-.16em;flex:none}
+.fis-mode[data-symbol-ref]{overflow:visible}
+.line-box.funicular,.line-box.monorail,.line-box.cable{background:#554278;color:white}
+/* Classic three-line British Next Train Indicator; low-profile housing, no station-table header. */
+.fis-networkrail.view-platform{border:6px solid #393d3f;border-radius:4px;background:#1a1d1b;max-width:100%;box-shadow:0 10px 24px #000b}
+.fis-networkrail.view-platform::after{display:none}
+.nti-housing{padding:.75cqw;background:#2d3030;display:block}
+.nti-panel{background:#080b09;border:2px solid #171c19;padding:.75cqw 1.7cqw;min-width:0;color:#ffbe48;position:relative}
+.nti-panel::after{content:'';position:absolute;inset:0;pointer-events:none;background:radial-gradient(circle,#0008 .4px,transparent .8px) 0 0/3px 3px;opacity:.5}
+.nti-row{min-height:4.7cqw;line-height:1.13;display:flex;align-items:center;font-size:clamp(10px,2.95cqw,35px);font-weight:400;letter-spacing:0;min-width:0;white-space:nowrap;overflow:hidden}
+.nti-service{display:grid;grid-template-columns:9% 15% minmax(0,1fr) 22%;gap:1cqw}
+.nti-rank{font-size:.77em}
+.nti-time,.nti-status{font-variant-numeric:tabular-nums}
+.nti-dest{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.nti-status{font-size:.82em;justify-self:end;text-align:right}
+.nti-scroll-window{display:block;width:100%;overflow:hidden;min-width:0}
+.nti-scroll-text{display:inline-block;white-space:nowrap;font-size:.81em;width:max-content}
+.nti-scroll-text.nti-scrolling{animation:nti-scroll var(--nti-duration,15s) linear infinite}
+@keyframes nti-scroll{0%,15%{transform:translateX(0)}80%,95%{transform:translateX(calc(-1 * var(--nti-travel,0px)))}100%{transform:translateX(0)}}
+.nti-accessory{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:.6cqw 1.7cqw;background:#202321;color:#f5f4ed;font-family:FISLCD,Arial,sans-serif}
+.nti-platform{font-weight:700;font-size:clamp(9px,1.7cqw,19px)}
+.nti-accessory .board-clock,.stage:fullscreen .nti-accessory .board-clock,.stage.kiosk .nti-accessory .board-clock,.popout .nti-accessory .board-clock{font:400 clamp(13px,3.8cqw,42px)/1 FISLED,monospace;color:#ffc04d}
+.nti-accessory .fis-analog-clock{width:clamp(36px,7cqw,78px)}
+@media(prefers-reduced-motion:reduce){.nti-scroll-text.nti-scrolling{animation:none;white-space:normal}}
