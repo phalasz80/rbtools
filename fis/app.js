@@ -23,20 +23,57 @@ modern:['Semleges · nagy kontraszt','', '#1d2430','#fff','#121923','#26313e','#
 };
 const labels={de:['Abfahrt','Ankunft','Gleis','Zeit','Zug','Ziel / Herkunft','Über','Gleis','Info','Nächster Zug','Keine weiteren Verbindungen','fällt aus','pünktlich'],hu:['Indulás','Érkezés','Vágány','Idő','Járat','Cél / Honnan','Érintett állomások','Vágány','Info','Következő járat','Nincs további járat','Elmarad','Pontos'],en:['Departures','Arrivals','Platform','Time','Service','Destination / From','Via','Plat.','Info','Next service','No further services','Cancelled','On time'],cs:['Odjezdy','Příjezdy','Nástupiště','Čas','Vlak','Směr / Odkud','Přes','Kolej','Info','Příští spoj','Žádné další spoje','Odřeknut','Včas'],sk:['Odchody','Príchody','Nástupište','Čas','Vlak','Smer / Odkiaľ','Cez','Koľaj','Info','Nasledujúci spoj','Žiadne ďalšie spoje','Zrušený','Včas'],fr:['Départs','Arrivées','Voie','Heure','Train','Destination / Origine','Via','Voie','Info','Prochain train','Aucun autre service','Supprimé','À l’heure'],nl:['Vertrek','Aankomst','Spoor','Tijd','Trein','Bestemming / Van','Via','Spoor','Info','Volgende trein','Geen verdere ritten','Vervallen','Op tijd'],it:['Partenze','Arrivi','Binario','Ora','Treno','Destinazione / Da','Via','Bin.','Info','Prossimo treno','Nessun altro treno','Soppresso','In orario']};
 const modes=[['rail','Nagyvasút'],['sbahn','S-Bahn / HÉV'],['metro','Metró'],['tram','Villamos'],['trolley','Trolibusz'],['bus','Autóbusz'],['ferry','Hajó / komp'],['cable','Függőpályás felvonó'],['funicular','Sikló'],['monorail','Egysínű vasút'],['other','Egyéb']];
-const minutes=s=>{let m=/^(\d{1,2}):(\d{2})/.exec(s||'');return m&&+m[2]<60?+m[1]*60 + +m[2]:null}, fmt=m=>{m=((Math.floor(m)%1440)+1440)%1440;return String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0')}, nowMin=()=>new Date().getHours()*60+new Date().getMinutes(), demoRows=()=>[['ICE','709','Hamburg Hbf','München Hbf','12:03','12:08','4',0,'Leipzig · Nürnberg'],['RE','1','Magdeburg Hbf','Frankfurt (Oder)','12:06','12:12','12',5,'Ostbahnhof · Erkner'],['EC','173','Hamburg Hbf','Praha hl.n.','12:13','12:16','3',0,'Dresden · Děčín'],['S','7','Potsdam Hbf','Ahrensfelde','12:17','12:19','15',0,'Alexanderplatz'],['ICE','609','Berlin Gesundbrunnen','Köln Hbf','12:22','12:25','7',10,'Hannover'],['RB','23','Potsdam Golm','Flughafen BER','12:23','12:28','11',0,'Ostbahnhof'],['IC','2175','Rostock Hbf','Dresden Hbf','12:30','12:33','8',0,'Elsterwerda'],['RE','8','Wismar','Elsterwerda','12:36','12:39','5',0,'BER · Doberlug'],['S','5','Westkreuz','Strausberg Nord','12:42','12:43','15',0,'Ostkreuz'],['ICE','501','Hamburg Hbf','München Hbf','12:52','12:55','4',0,'Halle · Erfurt']].map(([type,number,origin,destination,arrival,departure,platform,delay,via])=>({id:uid(),type,number,origin,destination,arrival,departure,platform,delay,via,status:'normal',mode:type==='S'?'sbahn':'rail'}));
-const defaultState=()=>({station:'Berlin Hauptbahnhof',theme:'pragotron',lang:'de',view:'departures',platform:'4',platforms:'1, 2, 3, 4, 5, 6, 7, 8, 11, 12, 15, 16',platformMode:'departures',modeFilter:null,matrixWidth:192,matrixHeight:40,matrixRows:'auto',matrixMessage:'ticker',matrixColor:'amber',clockType:'digital',showOperator:true,operatorLogos:{},rows:8,animation:true,sound:false,announcement:'',source:'Fiktív menetrend',kind:'fiction',trips:demoRows(),clock:12*60,playing:true,speed:1,real:false,updated:0,stamp:Date.now()});
+const minutes=s=>{let m=/^(\d{1,2}):(\d{2})/.exec(s||'');return m&&+m[2]<60?+m[1]*60 + +m[2]:null}, fmt=m=>{m=((Math.floor(m)%1440)+1440)%1440;return String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0')}, nowMin=()=>new Date().getHours()*60+new Date().getMinutes(), demoRows=()=>[['ICE','709','Hamburg Hbf','München Hbf','12:03','12:08','4',0,'Leipzig · Nürnberg'],['RE','1','Magdeburg Hbf','Frankfurt (Oder)','12:06','12:12','12',5,'Ostbahnhof · Erkner'],['EC','173','Hamburg Hbf','Praha hl.n.','12:13','12:16','3',0,'Dresden · Děčín'],['S','7','Potsdam Hbf','Ahrensfelde','12:17','12:19','15',0,'Alexanderplatz'],['ICE','609','Berlin Gesundbrunnen','Köln Hbf','12:22','12:25','7',10,'Hannover'],['RB','23','Potsdam Golm','Flughafen BER','12:23','12:28','11',0,'Ostbahnhof'],['IC','2175','Rostock Hbf','Dresden Hbf','12:30','12:33','8',0,'Elsterwerda'],['RE','8','Wismar','Elsterwerda','12:36','12:39','5',0,'BER · Doberlug'],['S','5','Westkreuz','Strausberg Nord','12:42','12:43','15',0,'Ostkreuz'],['ICE','501','Hamburg Hbf','München Hbf','12:52','12:55','4',0,'Halle · Erfurt']].map(([type,number,origin,destination,arrival,departure,platform,delay,via],i)=>({id:'demo-rail-'+i,type,number,origin,destination,arrival,departure,platform,delay,via,status:'normal',mode:type==='S'?'sbahn':'rail'}));
+/* Only the built-in fictional timetable changes with device family. Imported,
+   edited and live timetables are never replaced when a display is selected. */
+function demoFamily(theme){
+ return ({tfl:'london-bus',tube:'london-tube','daisy-i':'berlin-metro',bvg:'berlin-surface',bkk:'budapest','bkk-lcd':'budapest'})[theme]||'rail';
+}
+function stockDemo(s){return s.kind==='fiction'&&s.source==='Fiktív menetrend'}
+function demoFor(theme){
+ const family=demoFamily(theme);
+ if(family==='rail')return {demoFamily:family,station:'Berlin Hauptbahnhof',platform:'4',platforms:'1, 2, 3, 4, 5, 6, 7, 8, 11, 12, 15, 16',trips:demoRows()};
+ const definitions={
+  'london-bus':['Oxford Circus', 'A',[
+   ['139','Golders Green','Waterloo','bus','A',3],['159','Marble Arch','Streatham Station','bus','A',6],['12','Dulwich','Oxford Circus','bus','B',7],['139','Golders Green','Waterloo','bus','A',10],['159','Marble Arch','Streatham Station','bus','A',14],['12','Dulwich','Oxford Circus','bus','B',18]]],
+  'london-tube':['Oxford Circus','1',[
+   ['Central','White City','Epping','metro','1',2],['Central','White City','Hainault','metro','1',5],['Central','Leytonstone','West Ruislip','metro','2',6],['Central','White City','Loughton','metro','1',9],['Central','Leytonstone','Ealing Broadway','metro','2',10],['Central','White City','Epping','metro','1',13]]],
+  'berlin-metro':['U Senefelderplatz','1',[
+   ['U2','Ruhleben','Pankow','metro','1',2],['U2','Pankow','Ruhleben','metro','2',3],['U2','Ruhleben','Pankow','metro','1',7],['U2','Pankow','Theodor-Heuss-Platz','metro','2',8],['U2','Ruhleben','Pankow','metro','1',12],['U2','Pankow','Ruhleben','metro','2',13]]],
+  'berlin-surface':['S Wannsee','A',[
+   ['218','Messedamm','Pfaueninsel','bus','A',3],['114','Wannsee','Heckeshorn','bus','A',5],['118','Rathaus Zehlendorf','Drewitz','bus','B',6],['316','Wannsee','Glienicker Brücke','bus','A',9],['218','Messedamm','Pfaueninsel','bus','A',13],['114','Wannsee','Heckeshorn','bus','A',17]]],
+  'budapest':['Örs vezér tere','A',[
+   ['M2','Déli pályaudvar','Déli pályaudvar','metro','A',2],['H8','Gödöllő','Gödöllő','sbahn','B',5],['H9','Csömör','Csömör','sbahn','B',7],['3','Mexikói út M','Gubacsi út / Határ út','tram','C',9],['82','Uzsoki utcai kórház','Uzsoki utcai kórház','trolley','D',11],['32','Göncz Árpád városközpont M','Göncz Árpád városközpont M','bus','D',14]]]
+ };
+ const [station,platform,items]=definitions[family];
+ const trips=items.map(([type,origin,destination,mode,platform,offset],i)=>({id:family+'-'+i,type,number:'',origin,destination,mode,platform,arrival:fmt(720+offset),departure:fmt(721+offset),delay:0,via:'',callingPoints:'',status:'normal'}));
+ return {demoFamily:family,station,platform,platforms:[...new Set(trips.map(t=>t.platform))].join(', '),trips};
+}
+function demoChange(s,theme,force=false){
+ if(!force&&(!stockDemo(s)||s.demoFamily===demoFamily(theme)))return {};
+ return {...demoFor(theme),kind:'fiction',source:'Fiktív menetrend',modeFilter:null,clock:720,real:false,updated:0,stamp:Date.now()};
+}
+const defaultState=()=>({station:'Berlin Hauptbahnhof',demoFamily:'rail',theme:'pragotron',lang:'de',view:'departures',platform:'4',platforms:'1, 2, 3, 4, 5, 6, 7, 8, 11, 12, 15, 16',platformMode:'departures',modeFilter:null,matrixWidth:192,matrixHeight:40,matrixRows:'auto',matrixMessage:'ticker',matrixColor:'amber',clockType:'digital',showOperator:true,operatorLogos:{},rows:8,animation:true,sound:false,announcement:'',source:'Fiktív menetrend',kind:'fiction',trips:demoRows(),clock:12*60,playing:true,speed:1,real:false,updated:0,stamp:Date.now()});
 const params=new URLSearchParams(location.search), pop=params.has('display'), workspace=params.get('workspace')||sessionStorage.getItem('fis-workspace')||uid();
 if(!pop)sessionStorage.setItem('fis-workspace',workspace);
 const KEY='rb-fis-v1:'+workspace, PRE='rb-fis-presets-v1';let state;try{state={...defaultState(),...JSON.parse(localStorage.getItem(KEY)||'{}')}}catch{state=defaultState()}
+if(!pop)Object.assign(state,demoChange(state,state.theme));
 let popConfig=pop?{view:params.get('display'),platform:params.get('platform'),theme:params.get('theme'),lang:params.get('lang'),platformMode:params.get('mode'),clockType:params.get('clockType'),matrixWidth:Number(params.get('mw'))||null,matrixHeight:Number(params.get('mh'))||null,matrixRows:params.get('mr'),matrixMessage:params.get('mm'),matrixColor:params.get('mc'),...(params.has('modes')?{modeFilter:params.get('modes').split(',').filter(x=>modes.some(m=>m[0]===x))}:{})}:{};
 let lastSignature='',previousCells=[],timer=null,connection=null,gtfs=null,context=null,lastTick=Date.now();
 function save(){try{localStorage.setItem(KEY,JSON.stringify(state))}catch(e){toast('Nem sikerült a helyi mentés (tárhelykorlát).')}}
 function toast(msg){$('toast').textContent=msg;$('toast').style.display='block';clearTimeout(toast.t);toast.t=setTimeout(()=>$('toast').style.display='none',4500)}
-function setState(patch){Object.assign(state,patch);state.stamp=Date.now();save();sync();render()}
+function setState(patch){
+ if(patch.theme&&patch.trips===undefined)patch={...demoChange(state,patch.theme),...patch};
+ if(Array.isArray(patch.trips)&&!stockDemo({...state,...patch})&&patch.platforms===undefined){
+  const tracks=[...new Set(patch.trips.map(t=>String(t.platform??'')))];
+  const desired=patch.platform??state.platform;
+  patch={...patch,platforms:tracks.filter(Boolean).join(', '),platform:tracks.includes(desired)?desired:(tracks[0]??'')};
+ }
+ Object.assign(state,patch);state.stamp=Date.now();save();sync();render()}
 function currentTime(){return state.real?((minutes(isoTime(Date.now()/1000,state.zone||'Europe/Budapest'))||0)+new Date().getSeconds()/60):state.clock+(state.playing?(Date.now()-state.stamp)/60000*state.speed:0)}
 function changeClock(patch){state.clock=currentTime();setState(patch)}
-function trackOptions(){return [...new Set([...state.platforms.split(',').map(s=>s.trim()).filter(Boolean),...state.trips.map(x=>x.platform).filter(Boolean)])]}
-function sync(){syncModeFilter();syncAppearance();for(const [id,k] of Object.entries({station:'station',theme:'theme',lang:'lang',platforms:'platforms','platform-mode':'platformMode',rows:'rows',speed:'speed',announcement:'announcement'})){if(document.activeElement!==$(id))$(id).value=state[k]}$('platform').innerHTML=opts(trackOptions().map(x=>[x,x]));if(trackOptions().includes(state.platform))$('platform').value=state.platform;else $('platform').value=trackOptions()[0]||'';$('animation').checked=state.animation;$('sound').checked=state.sound;$('play').textContent=state.playing?'Ⅱ':'▶';$('clock').value=fmt(currentTime());$('source-badge').textContent='● '+state.source;$('platform-bar').hidden=state.view!=='platform';document.querySelectorAll('[data-view]').forEach(x=>x.classList.toggle('active',x.dataset.view===state.view));$('update-status').textContent=state.updated?'Utolsó sikeres betöltés: '+new Date(state.updated).toLocaleTimeString('hu-HU'):state.source;renderEditor()}
+function trackOptions(){return [...new Set([...state.platforms.split(',').map(s=>s.trim()).filter(Boolean),...state.trips.map(x=>String(x.platform??''))])]}
+function sync(){syncModeFilter();syncAppearance();for(const [id,k] of Object.entries({station:'station',theme:'theme',lang:'lang',platforms:'platforms','platform-mode':'platformMode',rows:'rows',speed:'speed',announcement:'announcement'})){if(document.activeElement!==$(id))$(id).value=state[k]}$('platform').innerHTML=opts(trackOptions().map(x=>[x,x||'Nincs megadva']));if(trackOptions().includes(state.platform))$('platform').value=state.platform;else {state.platform=trackOptions()[0]??'';$('platform').value=state.platform};$('animation').checked=state.animation;$('sound').checked=state.sound;$('play').textContent=state.playing?'Ⅱ':'▶';$('clock').value=fmt(currentTime());$('source-badge').textContent='● '+state.source;$('platform-bar').hidden=state.view!=='platform';document.querySelectorAll('[data-view]').forEach(x=>x.classList.toggle('active',x.dataset.view===state.view));$('update-status').textContent=state.updated?'Utolsó sikeres betöltés: '+new Date(state.updated).toLocaleTimeString('hu-HU'):state.source;renderEditor()}
 function syncModeFilter(){
  const active=Array.isArray(state.modeFilter)?state.modeFilter:modes.map(x=>x[0]);
  const box=$('mode-filter-options');if(!box)return;
@@ -62,7 +99,20 @@ $('operator-mark').onchange=e=>setState({showOperator:e.target.checked});
 $('operator-logo').onchange=e=>{const f=e.target.files[0];if(!f)return;if(!/^image\/(png|jpeg|webp)$/.test(f.type)||f.size>250000){toast('PNG, JPEG vagy WebP, legfeljebb 250 kB.');e.target.value='';return}const theme=state.theme,r=new FileReader();r.onload=()=>setState({operatorLogos:{...(state.operatorLogos||{}),[theme]:String(r.result)},showOperator:true});r.readAsDataURL(f);e.target.value=''};
 $('operator-remove').onclick=()=>{const logos={...state.operatorLogos};delete logos[state.theme];setState({operatorLogos:logos})};
 function normalize(t){const time=v=>minutes(v)!==null?String(v).slice(0,5):'';return {id:String(t.id||uid()),type:String(t.type||''),number:String(t.number||''),origin:String(t.origin||''),destination:String(t.destination||''),arrival:time(t.arrival),departure:time(t.departure),platform:String(t.platform??''),delay:t.delay==null?null:Math.round(Number(t.delay)||0),via:String(t.via||''),callingPoints:Array.isArray(t.callingPoints)?t.callingPoints.map(String).join(' · '):String(t.callingPoints||''),status:['normal','cancelled','changed'].includes(t.status)?t.status:'normal',mode:modes.some(x=>x[0]===t.mode)?t.mode:t.mode?'other':'rail'}}
-function listFor(view,platform,mode,filter=state.modeFilter){let c=currentTime(), rel=(m)=>{if(m===null)return null;let x=m-c;if(x<-720)x+=1440;if(x>720)x-=1440;return x};let out=[];for(let t of state.trips){if(Array.isArray(filter)&&!filter.includes(t.mode))continue;if(view==='platform'&&t.platform!==platform)continue;for(let d of view==='platform'?(mode==='both'?['arrivals','departures']:[mode]):[view]){let time=d==='arrivals'?t.arrival:t.departure,m=minutes(time);if(m===null)continue;let delta=rel(m+(t.delay||0));if(delta!==null&&delta>=-2)out.push({...t,d,time,delta})}}return out.sort((a,b)=>a.delta-b.delta)}
+function listFor(view,platform,mode,filter=state.modeFilter,prediction=null,trips=state.trips){
+ let c=currentTime(),rel=m=>{if(m===null)return null;let x=m-c;if(x<-720)x+=1440;if(x>720)x-=1440;return x};let out=[];
+ for(const t of trips){
+  if(Array.isArray(filter)&&!filter.includes(t.mode))continue;
+  if(view==='platform'&&String(t.platform??'')!==String(platform??''))continue;
+  const directions=prediction?['prediction']:view==='platform'?(mode==='both'?['arrivals','departures']:[mode]):[view];
+  for(const d of directions){
+   if(d==='prediction'&&!t.destination)continue;
+   const time=d==='prediction'?(prediction==='departure'?(t.departure||t.arrival):(t.arrival||t.departure)):d==='arrivals'?t.arrival:t.departure,m=minutes(time);
+   if(m===null)continue;const delta=rel(m+(t.delay||0));if(delta!==null&&delta>=(prediction?0:-2))out.push({...t,d,time,delta});
+  }
+ }
+ return out.sort((a,b)=>a.delta-b.delta)
+}
 let audioCtx;
 function clack(){if(!state.sound)return;try{audioCtx||=new (window.AudioContext||window.webkitAudioContext)();let len=audioCtx.sampleRate*.024,b=audioCtx.createBuffer(1,len,audioCtx.sampleRate),d=b.getChannelData(0);for(let i=0;i<len;i++)d[i]=(Math.random()*2-1)*Math.exp(-i/300)*.15;let src=audioCtx.createBufferSource(),g=audioCtx.createGain();g.gain.value=.8;src.buffer=b;src.connect(g).connect(audioCtx.destination);src.start()}catch{}}
 function flapModule(text,bank='label',extra=''){
@@ -71,8 +121,14 @@ function flapModule(text,bank='label',extra=''){
 function flapNumbers(value){
  return [...String(value??'')].map(ch=>/[0-9]/.test(ch)?flapModule(ch,'digit','flap-digit'):ch===':'?'<span class="flap-separator">:</span>':flapModule(ch,'label','flap-digit')).join('');
 }
+function flapTrain(t,slots=5){
+ const text=String(t.number??''),chars=[...text.padStart(slots,' ')];
+ const numberLeaves=text.length>slots?flapModule(text,'label','flap-number-long'):chars.map(ch=>flapModule(ch,/^[0-9 ]$/.test(ch)?'digit':'label','flap-digit')).join('');
+ return '<span class="flap-train-modules" style="--train-slots:'+slots+'">'+flapModule(t.type||'','label','flap-type')+numberLeaves+'</span>';
+}
 function flapSteps(old,target,bank,choices=[]){
  if(bank==='digit'){
+  if(target===' '||target==='')return old===target?[]:[target];
   const from=/^[0-9]$/.test(old??'')?Number(old):((Number(target)+3)%10),to=Number(target),n=(to-from+10)%10;
   return Array.from({length:n},(_,i)=>String((from+i+1)%10));
  }
@@ -90,7 +146,7 @@ function rollFlaps(){
   const cell=module.closest('.service>div'),choices=bank==='digit'?[]:[...$('board').querySelectorAll('.'+cell.classList[0]+' [data-flap-bank="label"]')].map(el=>el.dataset.flapValue);
   const steps=flapSteps(old[i],target,bank,choices);
   if(!steps.length)return;
-  face.textContent=old[i]??(bank==='digit'?String((Number(target)+3)%10):' ');
+  face.textContent=old[i]??(bank==='digit'&&target.trim()?String((Number(target)+3)%10):' ');
   let step=0;
   const tick=()=>{if(!face.isConnected)return;face.classList.remove('flap-turn');void face.offsetWidth;face.classList.add('flap-turn');
    setTimeout(()=>{if(!face.isConnected)return;face.textContent=steps[step]||' ';if(i%5===0)clack();},140);
@@ -131,7 +187,9 @@ const modeSymbols={
  other:{ref:'',d:'M4 10H8V14H4ZM10 10H14V14H10ZM16 10H20V14H16Z'}
 };
 const letterShapes={
- S:'M16 5H10Q7 5 7 9Q7 12 10 12H14Q17 12 17 15Q17 19 14 19H8V16H14Q14 15 13 15H10Q4 15 4 9Q4 2 10 2H16Z',
+ // Official Germany-wide symbol: https://commons.wikimedia.org/wiki/File:S-Bahn-Logo.svg
+ // Jürgen Siebert / LeCornichon et al., public domain; trademark identification only.
+ S:'M414.1 316.5c0 60.6-58.8 131.1-157.8 131.1-55.2 0-118.9-24.8-153.7-56v-78.7c33 47.5 93.1 84.1 153.7 84.1 37.1 0 66.9-21.2 66.9-43.9 0-85.4-223.8-32.6-223.8-179.9 0-77.3 75.5-118.9 143.3-118.9 56.5 0 107.1 18.5 147.4 49.7v65.6C355.3 132 302.9 99 241.4 99c-34.8 0-54.7 18.5-54.7 40.2 0 91.4 227.4 27.2 227.4 177.3',
  U:'M5 4H8V15Q8 19 12 19T16 15V4H19V15Q19 22 12 22T5 15Z',
  M:'M4 20V4H7L12 12L17 4H20V20H17V10L12 17L7 10V20Z',
  H:'M5 4H8V10H16V4H19V20H16V13H8V20H5Z',
@@ -140,7 +198,7 @@ const letterShapes={
 function symbolFor(mode,theme='',route=''){
  const bkk=theme==='bkk'||theme==='bkk-lcd',berlin=theme==='bvg'||theme==='daisy-i',german=berlin||['db','oebb','sbb','pragotron','solari'].includes(theme);
  const h=/^H\s*\d/i.test(String(route).trim());
- if(mode==='sbahn')return {ref:'Local suburban rail designation',d:letterShapes[bkk&&h?'H':'S'],badge:'circle',mark:bkk&&h?'H':'S',color:bkk&&h?'#111827':'#176b48'};
+ if(mode==='sbahn')return h?{ref:'Local HÉV designation',d:letterShapes.H,badge:'circle',mark:'H',color:'#111827'}:{ref:'S-Bahn-Logo.svg · Wikimedia Commons',d:letterShapes.S,badge:'circle',mark:'S',color:'#008d4f',native500:true};
  if(mode==='metro'&&(bkk||german))return {ref:'Local metro designation',d:letterShapes[bkk?'M':'U'],badge:bkk?'circle':'square',mark:bkk?'M':'U',color:bkk?'#111827':'#124d87'};
  if(bkk&&mode==='ferry')return {ref:'Local water transport designation',d:letterShapes.D,badge:'circle',mark:'D',color:'#111827'};
  const base=modeSymbols[theme==='bkk-lcd'&&mode==='trolley'?'bus':mode]||modeSymbols.other;
@@ -149,13 +207,13 @@ function symbolFor(mode,theme='',route=''){
 }
 function modeIcon(mode,theme='',route=''){
  const s=symbolFor(mode,theme,route),label=s.mark==='H'?'HÉV':s.mark==='S'?'S-Bahn':s.mark==='U'?'U-Bahn':modes.find(x=>x[0]===mode)?.[1]||mode;
- const bg=s.badge==='circle'?'<circle cx="12" cy="12" r="11" fill="'+s.color+'"/>':s.badge==='square'?'<rect x="1" y="1" width="22" height="22" rx="1" fill="'+s.color+'"/>':'';
+ const bg=s.badge==='circle'?'<circle cx="12" cy="12" r="'+(s.native500?12:11)+'" fill="'+s.color+'"/>':s.badge==='square'?'<rect x="1" y="1" width="22" height="22" rx="1" fill="'+s.color+'"/>':'';
  const foreground=s.badge?(s.dark?'#171717':'#fff'):'currentColor';
- return '<svg class="fis-mode" viewBox="0 0 24 24" role="img" aria-label="'+esc(label)+'" data-symbol-ref="'+esc(s.ref)+'">'+bg+'<path d="'+s.d+'" fill="'+foreground+'" fill-rule="evenodd"'+(s.badge?' transform="translate(4 4) scale(.667)"':'')+'/></svg>';
+ return '<svg class="fis-mode" viewBox="0 0 24 24" role="img" aria-label="'+esc(label)+'" data-symbol-ref="'+esc(s.ref)+'">'+bg+'<path d="'+s.d+'" fill="'+foreground+'" fill-rule="evenodd"'+(s.native500?' transform="scale(.048)"':s.badge?' transform="translate(4 4) scale(.667)"':'')+'/></svg>';
 }
 function drawLedSymbol(ctx,s,x,y,size){
  ctx.save();ctx.translate(x,y);ctx.scale(size/24,size/24);
- if(s.badge){ctx.fillStyle='#fff';if(s.badge==='circle'){ctx.beginPath();ctx.arc(12,12,11,0,Math.PI*2);ctx.fill()}else ctx.fillRect(1,1,22,22);ctx.globalCompositeOperation='destination-out';ctx.translate(4,4);ctx.scale(.667,.667)}
+ if(s.badge){ctx.fillStyle='#fff';if(s.badge==='circle'){ctx.beginPath();ctx.arc(12,12,s.native500?12:11,0,Math.PI*2);ctx.fill()}else ctx.fillRect(1,1,22,22);ctx.globalCompositeOperation='destination-out';if(s.native500)ctx.scale(.048,.048);else{ctx.translate(4,4);ctx.scale(.667,.667)}}
  ctx.fill(new Path2D(s.d),'evenodd');ctx.restore();
 }
 const boardWords={
@@ -232,9 +290,11 @@ function paintMatrix(){
 function ntiClockTime(){const m=currentTime();return fmt(m)+':'+String(Math.floor(((m%1)+1)%1*60+0.001)%60).padStart(2,'0')}
 function activateNtiScroll(board){for(const x of board.querySelectorAll('.nti-scroll-text')){const w=x.parentElement.clientWidth,wide=x.scrollWidth;x.classList.remove('nti-scrolling');if(wide>w+1){const distance=wide-w;x.style.setProperty('--nti-travel',distance+'px');const chars=Math.max(1,x.textContent.length),average=wide/chars;x.style.setProperty('--nti-duration',Math.max(14,distance/Math.max(1,average*5)/.65+6)+'s');x.classList.add('nti-scrolling')}}}
 function render(force=false){
- const cfg={...state,...Object.fromEntries(Object.entries(popConfig).filter(([k,v])=>k==='modeFilter'||v))};
+ const cfg={...state,...Object.fromEntries(Object.entries(popConfig).filter(([k,v])=>k==='modeFilter'||(k==='platform'&&v!==null)||v))};
+ if(stockDemo(state)&&demoFamily(cfg.theme)!==state.demoFamily){const d=demoFor(cfg.theme);Object.assign(cfg,d);}
+ const prediction=cfg.theme==='tfl'||cfg.theme==='tube'?'arrival':cfg.theme==='daisy-i'?'departure':null;
  const L=labels[cfg.lang]||labels.de,W=boardWords[cfg.lang]||boardWords.de,theme=themes[cfg.theme]||themes.pragotron,P=displayProfiles[cfg.theme]||displayProfiles.pragotron;
- const rows=listFor(cfg.view,cfg.platform,cfg.platformMode,cfg.modeFilter).filter(t=>(P.layout!=='matrix'||(t.delta>=0&&(cfg.theme!=='daisy-i'||t.mode==='metro')))&&(cfg.theme!=='tube'||t.mode==='metro')&&(cfg.theme!=='tfl'||t.mode==='bus')),time=fmt(currentTime()),limit=Math.max(1,Math.min(40,+state.rows||8)),shown=rows.slice(0,limit);
+ const rows=listFor(cfg.view,cfg.platform,cfg.platformMode,cfg.modeFilter,prediction,cfg.trips).filter(t=>(P.layout!=='matrix'||(t.delta>=0&&(cfg.theme!=='daisy-i'||t.mode==='metro')))&&(cfg.theme!=='tube'||t.mode==='metro')&&(cfg.theme!=='tfl'||t.mode==='bus')),time=fmt(currentTime()),limit=Math.max(1,Math.min(40,+state.rows||8)),shown=rows.slice(0,limit);
  const title=cfg.view==='arrivals'?L[1]:cfg.view==='platform'?W[6]+' '+cfg.platform:L[0],urban=P.layout==='city'||P.layout==='tube'||P.layout==='matrix';
  const signature=JSON.stringify([cfg.theme,cfg.lang,title,cfg.station,shown.map(({delta,...t})=>urban?{...t,delta:Math.max(0,Math.ceil(delta))}:t),state.announcement,state.source,limit,cfg.view,cfg.platformMode,cfg.clockType,cfg.showOperator,cfg.operatorLogos?.[cfg.theme],cfg.matrixWidth,cfg.matrixHeight,cfg.matrixRows,cfg.matrixMessage,cfg.matrixColor]);
  const b=$('board');if(!force&&signature===lastSignature){refreshBoardClock(b,time);if(matrixFrame&&P.layout==='matrix')matrixFrame.rows=shown;return}
@@ -262,7 +322,8 @@ function render(force=false){
  let html='';
  if(P.layout==='mechanical'){
    const order=cfg.theme==='solari'?['time','train','destination','via','status','track']:['train','destination','via','time','track','status'];
-   const data={...railFields,time:t=>flapNumbers(t.time),track:t=>flapNumbers(t.platform||'—'),status:t=>flapModule(status(t)),via:t=>flapModule(t.via||''),destination:t=>flapModule((t.d==='arrivals'?t.origin:t.destination)||'—')+mixed(t),train:t=>'<span class="flap-train-modules">'+flapModule(t.type||'')+flapNumbers(t.number||'')+'</span>'};
+   const trainSlots=5;
+   const data={...railFields,time:t=>flapNumbers(t.time),track:t=>flapModule(t.platform||'—','label','flap-platform-leaf'),status:t=>flapModule(status(t)),via:t=>flapModule(t.via||''),destination:t=>flapModule((t.d==='arrivals'?t.origin:t.destination)||'—')+mixed(t),train:t=>flapTrain(t,trainSlots)};
    const captions={...fieldLabels,via:L[6]};
    const style=' style="--flap-cols:'+order.map(k=>({time:'.9fr',train:'1.15fr',destination:'minmax(0,3fr)',via:'minmax(0,1.8fr)',track:'.65fr',status:'.9fr'}[k])).join(' ')+'"';
    html=head()+'<div class="fis-flap-grid"'+style+'><div class="columns fis-flap-row">'+order.map(k=>'<div>'+esc(captions[k])+'</div>').join('')+'</div>'+(shown.length?shown.map(t=>'<div class="service fis-flap-row">'+order.map(k=>'<div class="flap-'+k+'">'+data[k](t)+'</div>').join('')+'</div>').join(''):empty)+'</div>'+foot;
@@ -298,7 +359,7 @@ function render(force=false){
    html=head()+((cfg.view==='platform'&&shown.length)?platformHero(shown[0])+(shown.length>1?'<div class="fis-following">'+esc(W[5])+'</div>'+railList(shown.slice(1),P.order):''):railList(shown,P.order))+foot;
  }
  b.innerHTML=html;if(cfg.theme==='networkrail'&&cfg.view==='platform')requestAnimationFrame(()=>{activateNtiScroll(b);document.fonts?.ready.then(()=>activateNtiScroll(b))});if(P.layout==='matrix')paintMatrix();else matrixFrame=null;if(P.layout==='mechanical')rollFlaps();else previousCells=[];
- $('board-summary').textContent=rows.length+' járat · '+theme[0]+(P.layout==='matrix'?' · '+matrixFrame.spec.w+' × '+matrixFrame.spec.h+' logikai pixel · '+matrixFrame.spec.capacity+' sor':'');
+ $('board-summary').textContent=rows.length+' járat · '+theme[0]+(P.layout==='matrix'?' · '+matrixFrame.spec.w+' × '+matrixFrame.spec.h+' logikai pixel · '+matrixFrame.spec.capacity+' sor':'')+(!rows.length&&prediction?' · Ellenőrizd a kiválasztott ágazatot, megállóhelyet és az adatforrás előrejelzéseit.':'');
 }
 function renderEditor(){$('edit-rows').innerHTML=state.trips.map((t,i)=>'<tr><td><span class="line-box '+esc(t.mode)+'">'+esc(t.type)+'</span> '+esc(t.number)+'</td><td>'+esc(t.origin)+' → '+esc(t.destination)+'<small>'+esc(t.via)+'</small></td><td>'+esc(t.arrival||'—')+'</td><td>'+esc(t.departure||'—')+'</td><td>'+esc(t.platform||'—')+'</td><td>'+esc(t.delay??'—')+'</td><td>'+esc(t.status==='cancelled'?'Elmarad':t.status==='changed'?'Változás':'Normál')+'</td><td><button data-edit="'+i+'">Szerkesztés</button><button data-delete="'+i+'">×</button></td></tr>').join('')}
 function page(tab){document.querySelectorAll('.page').forEach(el=>el.hidden=el.id!==tab);document.querySelectorAll('[data-tab]').forEach(el=>el.classList.toggle('active',el.dataset.tab===tab));$('page-title').textContent={display:'Kijelzőstúdió',editor:'Menetrendszerkesztő',sources:'Adatforrások',guide:'Súgó'}[tab]}
@@ -308,7 +369,7 @@ function fiction(trips){disconnect();setState({trips:trips.map(normalize),kind:'
 $('trip-form').onsubmit=e=>{e.preventDefault();let t=normalize(Object.fromEntries(new FormData(e.target)));if(!t.arrival&&!t.departure){toast('Adj meg érkezési vagy indulási időt.');return}let a=[...state.trips];if(editing<0)a.push(t);else a[editing]=t;fiction(a);$('trip-dialog').close()};
 $('edit-rows').onclick=e=>{let el=e.target;if(el.dataset.edit!==undefined)edit(+el.dataset.edit);if(el.dataset.delete!==undefined){let a=[...state.trips];a.splice(+el.dataset.delete,1);fiction(a)}};
 $('add').onclick=()=>edit(-1);$('close-dialog').onclick=$('cancel').onclick=()=>$('trip-dialog').close();
-$('demo').onclick=()=>{disconnect();let d=defaultState();setState({trips:d.trips,station:d.station,source:d.source,kind:'fiction',clock:d.clock,real:false,updated:0})};$('clear').onclick=()=>{if(confirm('Minden járat törlése?'))fiction([])};
+$('demo').onclick=()=>{disconnect();setState(demoChange(state,state.theme,true))};$('clear').onclick=()=>{if(confirm('Minden járat törlése?'))fiction([])};
 function download(name,data){let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type:'application/json'}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
 $('export').onclick=()=>download('fis-menetrend.json',JSON.stringify({station:state.station,trips:state.trips},null,2));
 function csv(s){let rows=[],r=[],f='',q=false;for(let i=0;i<s.length;i++){let c=s[i];if(c==='"'){if(q&&s[i+1]==='"'){f+='"';i++}else q=!q}else if(!q&&c===','){r.push(f);f=''}else if(!q&&c==='\n'){r.push(f.replace(/\r$/,''));rows.push(r);r=[];f=''}else f+=c}if(r.length||f){r.push(f.replace(/\r$/,''));rows.push(r)}let h=(rows.shift()||[]).map(x=>x.replace(/^\ufeff/,''));return rows.filter(r=>r.some(Boolean)).map(r=>Object.fromEntries(h.map((k,i)=>[k,r[i]??''])))}
@@ -344,14 +405,14 @@ async function loadGTFS(buffer){$('gtfs-status').textContent='GTFS feldolgozása
 function filterGTFS(){if(!gtfs)return;let q=$('gtfs-query').value.toLowerCase(),a=gtfs.stops.filter(s=>s.stop_name?.toLowerCase().includes(q)||s.stop_id.includes(q)).slice(0,500);$('gtfs-stop').innerHTML=opts(a.map(s=>[s.stop_id,s.stop_name+' ('+s.stop_id+')']));if(a.length===1)$('gtfs-stop').options[0].selected=true}
 $('gtfs-query').oninput=filterGTFS;$('gtfs-file').onchange=async e=>{try{let f=e.target.files[0];if(f)await loadGTFS(await f.arrayBuffer())}catch(err){$('gtfs-status').textContent='GTFS hiba: '+err.message}};$('gtfs-fetch').onclick=async()=>{try{await loadGTFS(await request($('gtfs-url').value,'arrayBuffer'))}catch(err){$('gtfs-status').textContent='GTFS letöltési hiba: '+err.message}};
 $('gtfs-load').onclick=()=>{try{if(!gtfs)throw Error('Előbb tölts be GTFS csomagot.');let selected=[...$('gtfs-stop').selectedOptions].map(o=>o.value);if(!selected.length)throw Error('Válassz megállókat.');let date=$('gtfs-date').value,day=date.replace(/-/g,''),week=['sunday','monday','tuesday','wednesday','thursday','friday','saturday'][new Date(date+'T12:00:00').getDay()],active=new Set(gtfs.cal.filter(x=>x.start_date<=day&&x.end_date>=day&&x[week]==='1').map(x=>x.service_id));for(let d of gtfs.dates)if(d.date===day){if(d.exception_type==='1')active.add(d.service_id);else if(d.exception_type==='2')active.delete(d.service_id)}if(!gtfs.cal.length&&!gtfs.dates.length)throw Error('Hiányzik a szolgáltatási naptár.');let stopMap=new Map(gtfs.stops.map(x=>[x.stop_id,x])),selectedSet=new Set([...selected,...gtfs.stops.filter(x=>selected.includes(x.parent_station)).map(x=>x.stop_id)]),tripMap=new Map(gtfs.trips.filter(t=>active.has(t.service_id)).map(x=>[x.trip_id,x])),routeMap=new Map(gtfs.routes.map(x=>[x.route_id,x])),all=csv(gtfs.times),hits=all.filter(x=>selectedSet.has(x.stop_id)&&tripMap.has(x.trip_id)),hitIDs=new Set(hits.map(x=>x.trip_id)),ends=new Map(),callsByTrip=new Map();for(let x of all)if(hitIDs.has(x.trip_id)){let calls=callsByTrip.get(x.trip_id)||[];calls.push(x);callsByTrip.set(x.trip_id,calls);let n=+x.stop_sequence,e=ends.get(x.trip_id)||[x,x];if(n<+e[0].stop_sequence)e[0]=x;if(n>+e[1].stop_sequence)e[1]=x;ends.set(x.trip_id,e)}for(const calls of callsByTrip.values())calls.sort((a,b)=>+a.stop_sequence-+b.stop_sequence);let out=hits.map(x=>{let t=tripMap.get(x.trip_id),r=routeMap.get(t.route_id)||{},s=stopMap.get(x.stop_id)||{},end=ends.get(x.trip_id)||[x,x],origin=stopMap.get(end[0].stop_id)?.stop_name,destination=x.stop_headsign||t.trip_headsign||stopMap.get(end[1].stop_id)?.stop_name;return normalize({id:t.trip_id+'-'+x.stop_sequence,type:r.route_short_name||r.route_long_name||'',number:'',origin,destination,arrival:+x.stop_sequence===+end[0].stop_sequence?'':x.arrival_time,departure:+x.stop_sequence===+end[1].stop_sequence?'':x.departure_time,platform:s.platform_code||'',delay:null,mode:gtmode(r.route_type,r.route_short_name),via:selected.length>1?s.stop_name:'',callingPoints:(callsByTrip.get(x.trip_id)||[]).filter(y=>+y.stop_sequence>+x.stop_sequence&&String(y.drop_off_type)!=='1').map(y=>stopMap.get(y.stop_id)?.stop_name).filter(Boolean).join(' · ')})});disconnect();let station=selected.map(id=>stopMap.get(id)?.stop_name||id).join(' · ');setState({station,trips:out,kind:'scheduled',source:'GTFS · menetrend · '+date,updated:Date.now(),clock:nowMin(),real:date===localDate(),playing:true});$('gtfs-status').textContent=out.length+' rekord betöltve · '+date+' · valós idejű késés nélkül.';page('display')}catch(err){$('gtfs-status').textContent='GTFS hiba: '+err.message}};
-function restorePreset(p){disconnect();setState({modeFilter:null,matrixWidth:192,matrixHeight:40,matrixRows:'auto',matrixMessage:'ticker',matrixColor:'amber',clockType:'digital',showOperator:true,operatorLogos:{},...p,trips:(p.trips||[]).map(normalize),kind:p.kind==='live'?'snapshot':p.kind,source:p.kind==='live'?'Mentett pillanatkép · újracsatlakozás':p.source});let c=p.connectionConfig;if(c){let key=sessionStorage.getItem('fis-bkk-key')||'';if(c.provider==='bkk'&&!key){setProvider('bkk');$('stop-ids').value=(c.stops||[]).map(s=>s[0]).join(',');page('sources');$('connection-status').textContent='Add meg a BKK OpenData API-kulcsot.'}else startConnection({...c,key})}}
+function restorePreset(p){disconnect();p={...p,...demoChange(p,p.theme)};setState({modeFilter:null,matrixWidth:192,matrixHeight:40,matrixRows:'auto',matrixMessage:'ticker',matrixColor:'amber',clockType:'digital',showOperator:true,operatorLogos:{},...p,trips:(p.trips||[]).map(normalize),kind:p.kind==='live'?'snapshot':p.kind,source:p.kind==='live'?'Mentett pillanatkép · újracsatlakozás':p.source});let c=p.connectionConfig;if(c){let key=sessionStorage.getItem('fis-bkk-key')||'';if(c.provider==='bkk'&&!key){setProvider('bkk');$('stop-ids').value=(c.stops||[]).map(s=>s[0]).join(',');page('sources');$('connection-status').textContent='Add meg a BKK OpenData API-kulcsot.'}else startConnection({...c,key})}}
 function quickPreset(code){let p=presets()[code];if(location.hash.startsWith('#preset=')){try{let packed=JSON.parse(decodeURIComponent(location.hash.slice(8)));if(packed&&themes[packed.theme]&&Array.isArray(packed.trips)){p={...defaultState(),...packed};let all=presets();all[code]=p;localStorage.setItem(PRE,JSON.stringify(all));presetList()}}catch{toast('A megosztott preset nem olvasható.')}}if(p){restorePreset(p);return}if(/^HU-BKK-F\d+$/i.test(code)){let id=code.split('-').at(-1).toUpperCase();setState({station:'BKK '+id,theme:'bkk',lang:'hu',modeFilter:null,trips:[],kind:'unconnected',source:'Kapcsolódás szükséges · BKK',real:true});setProvider('bkk');$('stop-ids').value=id;let key=sessionStorage.getItem('fis-bkk-key');if(key){$('api-key').value=key;$('connect').click()}else{page('sources');$('connection-status').textContent='A '+id+' megállóhoz add meg az OpenData API-kulcsot.'}return}if(/^HU-Rail-/i.test(code)){let name=code.slice(8).replace(/Rakoshegy/i,'Rákoshegy').replace(/^Rakos$/i,'Rákos').replace(/-/g,' ');setState({station:name,theme:'mav',lang:'hu',modeFilter:['rail','sbahn'],trips:[],kind:'unconnected',source:'Kapcsolódás szükséges · MÁV',real:true});setProvider('mav');$('query').value=name;page('sources');$('connection-status').textContent='MÁV élő átjáró vagy GTFS menetrend szükséges: '+name;return}toast('Ez a preset ezen a böngészőn nem található.')}
 $('api-key').onchange=e=>{if($('provider').value==='bkk')sessionStorage.setItem('fis-bkk-key',e.target.value)};
 $('share-preset').onclick=async()=>{let name=$('preset').value||prompt('Gyorslink azonosító (pl. HU-Rail-Rakoshegy):', 'Sajat-kijelzo');if(!name)return;name=name.replace(/[^\w-]/g,'-');let p=presets();p[name]={...state,clock:currentTime()};try{localStorage.setItem(PRE,JSON.stringify(p));presetList()}catch{}let url=new URL(location.href);url.search=new URLSearchParams({preset:name});url.hash='';let packed={...p[name]};if(packed.connectionConfig?.custom)packed.connectionConfig=null;delete packed.key;delete packed.operatorLogos;let fragment=encodeURIComponent(JSON.stringify(packed));if(fragment.length<15000&&confirm('A konfiguráció és a menetrend kerüljön a linkbe másik eszközön való megnyitáshoz is? A link birtokosa láthatja ezeket. API-kulcs nem kerül bele.'))url.hash='preset='+fragment;if(location.pathname.startsWith('/fis')){url.pathname='/fis/'+encodeURIComponent(name);url.search='';}try{await navigator.clipboard.writeText(url.href);toast(url.hash?'Hordozható gyorslink a vágólapon.':'Helyi gyorslink a vágólapon.')}catch{prompt('Gyorslink:',url.href)}};
 function fitBoard(){let active=document.fullscreenElement||pop||$('stage').classList.contains('kiosk'),b=$('board'),s=$('stage');if(!active){b.style.zoom='';b.style.width='';b.style.maxHeight='';b.style.flexShrink='';return}b.style.zoom='1';b.style.width=(b.classList.contains('layout-city')||b.classList.contains('layout-tube')?'960':'1080')+'px';b.style.maxHeight='none';b.style.flexShrink='0';let w=s.clientWidth*.96,h=s.clientHeight*.94,z=Math.min(w/b.offsetWidth,h/b.scrollHeight);b.style.zoom=String(z);b.style.width='1080px'}
 function exitKiosk(){if($('stage').classList.contains('kiosk')){$('stage').classList.remove('kiosk');fitBoard()}else if(document.fullscreenElement)document.exitFullscreen?.()}$('stage').addEventListener('click',e=>{if(e.target===$('stage')&&!pop)exitKiosk()});document.addEventListener('keydown',e=>{if(e.key==='Escape')exitKiosk()});document.addEventListener('fullscreenchange',fitBoard);window.addEventListener('resize',fitBoard);
 const oldRender=render;render=function(force=false){oldRender(force);fitBoard()};
-const oldSet=setState;setState=function(patch){if(!Object.hasOwn(patch,'clock'))patch={clock:currentTime(),...patch};oldSet(patch)};
+const oldSet=setState;setState=function(patch){if(patch.theme&&patch.trips===undefined)patch={...demoChange(state,patch.theme),...patch};if(!Object.hasOwn(patch,'clock'))patch={clock:currentTime(),...patch};oldSet(patch)};
 const initialPreset=params.get('preset');if(!pop&&state.kind==='live'){state.kind='snapshot';state.source='Mentett pillanatkép · újracsatlakozás kell'}presetList();save();sync();render(true);if(initialPreset)quickPreset(initialPreset);else if(!pop&&state.connectionConfig){let conf=state.connectionConfig,key=sessionStorage.getItem('fis-bkk-key')||'';if(conf.provider!=='bkk'||key)startConnection({...conf,key});}setInterval(()=>{if(matrixFrame)paintMatrix()},145);setInterval(()=>{$('clock').value=document.activeElement===$('clock')?$('clock').value:fmt(currentTime());render()},1000);
 
 

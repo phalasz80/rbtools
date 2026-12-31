@@ -226,3 +226,10 @@ a.outline{text-decoration:none}.stage:fullscreen,.popout .stage{background:#000;
 .sbb-perron-status{background:#f1dd68;color:#17233c;font-size:clamp(10px,2.3cqw,25px);padding:.25em .5em;margin-top:.4em}
 .fis-sbb .physical-accessory{background:#11336a;color:white}
 .fis-sbb .physical-accessory .board-clock{font-family:FISLCD,Arial,sans-serif}
+
+/* These are physical module widths; blank number slots are installed drums too. */
+.fis-display.flip .flap-train-modules{display:grid;grid-template-columns:minmax(0,34%) repeat(var(--train-slots,4),minmax(0,1fr));gap:2px;align-items:stretch;width:100%;flex:1}
+.fis-display.flip .flap-train-modules>.flap-module{width:100%;min-width:0;flex:none}
+.fis-display.flip .flap-train-modules>.flap-type .flap-face{padding-left:.06em;padding-right:.06em}
+.fis-display.flip .flap-track>.flap-platform-leaf{width:100%;flex:1}
+.fis-display.flip .flap-train-modules>.flap-number-long{grid-column:2/-1}
